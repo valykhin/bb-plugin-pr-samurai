@@ -209,13 +209,16 @@ export class ReviewRunner {
     try {
       releaseSlot = await this.concurrency.acquire(config.maxConcurrency, options.signal);
 
-      const [pr, botSlug] = await Promise.all([
+      const [pr, botSlug, actorLogin] = await Promise.all([
         options.prefetchedContext
           ? Promise.resolve(options.prefetchedContext)
           : github.getPullRequestContext(owner, repo, pullNumber, options.signal),
         options.prefetchedBotSlug
           ? Promise.resolve(options.prefetchedBotSlug)
           : github.resolveBotSlug(options.signal),
+        github.resolveActorLogin
+          ? github.resolveActorLogin(options.signal)
+          : Promise.resolve(undefined),
       ]);
       headSha = pr.headSha;
 
@@ -256,6 +259,7 @@ export class ReviewRunner {
         rules,
         botSlug,
         authMode: github.mode,
+        actorLogin,
         triggerAuthor,
         triggerText,
         focusNote: options.focusNote,

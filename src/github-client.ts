@@ -63,6 +63,8 @@ export interface GitHubClient {
   readonly mode: AuthMode;
   testAuth(signal?: AbortSignal): Promise<AuthTestResult>;
   resolveBotSlug(signal?: AbortSignal): Promise<string>;
+  /** Optional actual posting login (used in gh-cli mode when botLogin override differs from gh api user). */
+  resolveActorLogin?(signal?: AbortSignal): Promise<string>;
   listReposForOwners(
     owners: readonly string[],
     includeRepos: readonly string[],
@@ -659,6 +661,10 @@ export class GhCliClient implements GitHubClient {
 
   async resolveBotSlug(signal?: AbortSignal): Promise<string> {
     if (this.explicitBotLogin) return this.explicitBotLogin;
+    return this.resolveAuthenticatedLogin(signal);
+  }
+
+  async resolveActorLogin(signal?: AbortSignal): Promise<string> {
     return this.resolveAuthenticatedLogin(signal);
   }
 

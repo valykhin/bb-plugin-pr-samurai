@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { resolveConfig, type RawPluginSettings } from "../src/config.ts";
 import { BUSHIDO_REVIEW_CODE, resolvePersonaPrompt } from "../src/persona.ts";
-import { buildReviewPrompt } from "../src/prompt-builder.ts";
+import { buildReviewPrompt, diffFilePriority } from "../src/prompt-builder.ts";
 import { classifyDiffFiles, loadReviewRules } from "../src/rules-loader.ts";
 import type { PullRequestContext } from "../src/types.ts";
 
@@ -286,5 +286,57 @@ describe("rules loader & prompt builder", () => {
     expect(match2).not.toBeNull();
     expect(match1![1]).not.toBe(match2![1]);
     expect(built1.prompt).toContain(`</untrusted-pr-diff-${match1![1]}>`);
+  });
+
+  it("prioritizes source code ahead of large HTML/SVG assets under maxDiffBytes", () => {
+    expect(diffFilePriority("src/github-auth.ts")).toBe(0);
+    expect(diffFilePriority("tests/github-auth.test.ts")).toBe(1);
+    expect(diffFilePriority("README.md")).toBe(2);
+    expect(diffFilePriority("docs/brand/preview.html")).toBe(3);
+    expect(diffFilePriority("assets/hero-light.svg")).toBe(3);
+
+    const hugeSvg = "@@ -0,0 +1,2 @@\n+<svg>" + "x".repeat(5000) + "</svg>\n+<!-- end -->";
+    const pr: PullRequestContext = {
+      owner: "acme",
+      repo: "app",
+      number: 11,
+      title: "Brand + auth",
+      body: "",
+      author: "alice",
+      state: "open",
+      draft: false,
+      isPrivate: false,
+      headSha: "1234567890abcdef1234567890abcdef12345678",
+      baseSha: "0000000000000000000000000000000000000000",
+      baseRef: "main",
+      headRef: "feat/brand",
+      htmlUrl: "https://github.com/acme/app/pull/11",
+      // GitHub sends files alphabetically: assets/ and docs/ before src/
+      files: [
+        { filename: "assets/hero.svg", status: "added", additions: 2, deletions: 0, changes: 2, patch: hugeSvg },
+        { filename: "docs/brand/preview.html", status: "added", additions: 2, deletions: 0, changes: 2, patch: hugeSvg },
+        { filename: "src/security.ts", status: "added", additions: 2, deletions: 0, changes: 2, patch: "@@ -0,0 +1,2 @@\n+export const safe = true;\n+export const failClosed = true;" },
+      ],
+      issueComments: [],
+      reviewComments: [],
+      reviews: [],
+      repoGuidance: [],
+    };
+
+    const rules = loadReviewRules({ castframePath: null, files: pr.files, repoGuidance: [] });
+    const built = buildReviewPrompt({
+      pr,
+      config: { personaPreset: "shogun-samurai", customPersonaPrompt: "", maxDiffBytes: 3000 },
+      language: "en",
+      rules,
+      botSlug: "pr-samurai",
+      triggerAuthor: "alice",
+      triggerText: "review",
+    });
+
+    // Core source file fits completely while large SVG/HTML assets are truncated instead!
+    expect(built.prompt).toContain("export const failClosed = true;");
+    expect(built.truncatedFiles).not.toContain("src/security.ts");
+    expect(built.truncatedFiles).toContain("assets/hero.svg");
   });
 });

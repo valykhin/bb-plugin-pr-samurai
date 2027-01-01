@@ -20,6 +20,7 @@ export function buildReviewPrompt(options: {
   rules: LoadedReviewRules;
   botSlug: string;
   authMode?: AuthMode;
+  actorLogin?: string;
   triggerAuthor: string;
   triggerText: string;
   focusNote?: string;
@@ -36,7 +37,10 @@ export function buildReviewPrompt(options: {
     language,
   });
 
-  const dialogueEntries = buildPrDialogue(pr, botSlug, { authMode });
+  const dialogueEntries = buildPrDialogue(pr, botSlug, {
+    authMode,
+    actorLogin: options.actorLogin,
+  });
   const dialogueText = formatDialogueForPrompt(dialogueEntries);
 
   const { diffText, truncatedFiles, binaryOrPatchlessFiles, includedFilesCount } =
@@ -202,6 +206,25 @@ function clipBlockToUtf8Bytes(block: string, maxBytes: number): string {
   return out.join("\n");
 }
 
+const LOW_PRIORITY_DIFF_RE =
+  /(^|\/)(assets|dist|build|vendor)\/|\.(svg|html?|lock|map|min\.(js|css))$/i;
+const LOCKFILE_RE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock|cargo\.lock|poetry\.lock)$/i;
+const TEST_FILE_RE = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[^.]+$/i;
+const DOC_FILE_RE = /\.(md|mdx|markdown|rst|adoc|txt)$/i;
+const CONFIG_FILE_RE = /\.(json|ya?ml|toml|ini|env\.example)$/i;
+
+/**
+ * Prioritize files before applying `maxDiffBytes` so core source code is always reviewed
+ * before tests, prose docs, or large static assets (SVGs, HTML previews, lockfiles).
+ */
+export function diffFilePriority(filename: string): number {
+  const path = filename.replace(/\\/g, "/");
+  if (LOW_PRIORITY_DIFF_RE.test(path) || LOCKFILE_RE.test(path)) return 3;
+  if (DOC_FILE_RE.test(path)) return 2;
+  if (TEST_FILE_RE.test(path) || CONFIG_FILE_RE.test(path)) return 1;
+  return 0;
+}
+
 function renderBoundedDiff(
   pr: PullRequestContext,
   maxDiffBytes: number,
@@ -217,7 +240,11 @@ function renderBoundedDiff(
   let usedBytes = 0;
   let includedFilesCount = 0;
 
-  for (const file of pr.files) {
+  const prioritizedFiles = [...pr.files].sort(
+    (a, b) => diffFilePriority(a.filename) - diffFilePriority(b.filename),
+  );
+
+  for (const file of prioritizedFiles) {
     const header = `=== FILE: ${file.filename} (${file.status}, +${file.additions}/-${file.deletions})${
       file.previousFilename ? ` [renamed from ${file.previousFilename}]` : ""
     } ===`;

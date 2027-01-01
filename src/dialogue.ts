@@ -23,9 +23,16 @@ const MAX_TOTAL_CHARS = 18_000;
 export function buildPrDialogue(
   pr: PullRequestContext,
   botSlug: string,
-  options?: { maxEntries?: number; maxTotalChars?: number; authMode?: AuthMode },
+  options?: {
+    maxEntries?: number;
+    maxTotalChars?: number;
+    authMode?: AuthMode;
+    /** Actual GitHub login that posts reviews in gh-cli mode (defaults to botSlug). */
+    actorLogin?: string;
+  },
 ): DialogueEntry[] {
   const authMode = options?.authMode ?? "github-app";
+  const actorLogin = options?.actorLogin ?? botSlug;
   const entries: DialogueEntry[] = [];
 
   for (const review of pr.reviews) {
@@ -33,7 +40,7 @@ export function buildPrDialogue(
     if (!body) continue;
     entries.push({
       timestamp: review.submittedAt || "1970-01-01T00:00:00Z",
-      role: classifyRole(review.author, review.authorType, body, pr.author, botSlug, authMode),
+      role: classifyRole(review.author, review.authorType, body, pr.author, botSlug, authMode, actorLogin),
       author: review.author,
       kind: "review-summary",
       state: review.state,
@@ -47,7 +54,7 @@ export function buildPrDialogue(
     if (!body) continue;
     entries.push({
       timestamp: comment.createdAt,
-      role: classifyRole(comment.author, comment.authorType, body, pr.author, botSlug, authMode),
+      role: classifyRole(comment.author, comment.authorType, body, pr.author, botSlug, authMode, actorLogin),
       author: comment.author,
       kind: "inline-comment",
       location: comment.path ? `${comment.path}:${comment.line ?? "?"}` : undefined,
@@ -60,7 +67,7 @@ export function buildPrDialogue(
     if (!body) continue;
     entries.push({
       timestamp: comment.createdAt,
-      role: classifyRole(comment.author, comment.authorType, body, pr.author, botSlug, authMode),
+      role: classifyRole(comment.author, comment.authorType, body, pr.author, botSlug, authMode, actorLogin),
       author: comment.author,
       kind: "issue-comment",
       body: truncateText(body, MAX_ENTRY_CHARS),
@@ -113,9 +120,19 @@ function classifyRole(
   prAuthor: string,
   botSlug: string,
   authMode: AuthMode,
+  actorLogin: string,
 ): DialogueEntry["role"] {
-  if (hasPluginMarker(body)) return "reviewer-bot";
   if (isBotAccount(author, authorType, botSlug, authMode)) return "reviewer-bot";
+  // Only trust the embedded HTML marker in gh-cli mode when posted by the authenticated gh actor,
+  // preventing arbitrary PR participants from spoofing reviewer-bot turns in dialogue history.
+  if (
+    authMode === "gh-cli" &&
+    actorLogin.trim() !== "" &&
+    author.trim().toLowerCase() === actorLogin.trim().toLowerCase() &&
+    hasPluginMarker(body)
+  ) {
+    return "reviewer-bot";
+  }
   if (author.trim().toLowerCase() === prAuthor.trim().toLowerCase()) return "pr-author";
   return "participant";
 }
