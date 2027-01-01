@@ -159,6 +159,7 @@ describe("rules loader & prompt builder", () => {
     expect(ruSamurai).toContain("@alice");
     expect(ruSamurai).toContain("как хорошо закалённый клинок");
     expect(ruSamurai).toContain("NEVER add parenthetical translations");
+    expect(ruSamurai).toContain("samurai maxim");
     expect(ruSamurai).not.toContain("Сёгун");
     expect(ruSamurai).toContain("Gi");
 
@@ -171,6 +172,7 @@ describe("rules loader & prompt builder", () => {
     expect(enSamurai).toContain("@bob");
     expect(enSamurai).toContain("well-tempered steel");
     expect(enSamurai).toContain("NEVER add parenthetical translations");
+    expect(enSamurai).toContain("samurai maxim");
     expect(enSamurai).not.toContain("Сёгун");
 
     const sensei = resolvePersonaPrompt({
