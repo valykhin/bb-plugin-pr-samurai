@@ -15,7 +15,7 @@
     "server": "./server.ts",
     "skills": ["skills"],
     "branding": {
-      "icon": "GitPullRequest"
+      "icon": "./assets/icon.svg"
     }
   },
   "dependencies": {

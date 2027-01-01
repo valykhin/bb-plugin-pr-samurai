@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PR Samurai — Brandbook &amp; Design Tokens Preview</title>
+<style>
+  :root,
+  [data-theme="light"] {
+    --color-surface: #F6F3EC;
+    --color-surface-subtle: #EDE8DD;
+    --color-text: #111315;
+    --color-text-muted: #544F49;
+    --color-border: #6B655D;
+    --color-border-subtle: #E3DDD0;
+    --color-accent: #B82923;
+    --color-accent-hover: #96201B;
+    --color-on-accent: #FCFBF8;
+    --color-success: #1B6846;
+    --color-warning: #8A5207;
+    --color-danger: #A82020;
+
+    --font-family-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-family-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    --radius-sm: 0.375rem;
+    --radius-md: 0.625rem;
+    --radius-lg: 0.875rem;
+    --radius-full: 9999px;
+
+    --shadow-sm: 0 1px 2px 0 rgba(17, 19, 21, 0.08);
+    --shadow-md: 0 4px 12px -2px rgba(17, 19, 21, 0.12);
+  }
+
+  [data-theme="dark"] {
+    --color-surface: #111315;
+    --color-surface-subtle: #1A1D21;
+    --color-text: #F6F3EC;
+    --color-text-muted: #C7C1B7;
+    --color-border: #9B948A;
+    --color-border-subtle: #272C32;
+    --color-accent: #E85D55;
+    --color-accent-hover: #F27B74;
+    --color-on-accent: #111315;
+    --color-success: #52CC92;
+    --color-warning: #E8AD4F;
+    --color-danger: #F26B6B;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-family-sans);
+    color: var(--color-text);
+    background: var(--color-surface);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .canvas {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 24px 20px 40px;
+    background: var(--color-surface);
+    color: var(--color-text);
+    border-radius: var(--radius-lg);
+  }
+
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--color-border-subtle);
+    margin-bottom: 28px;
+  }
+
+  .brand-lockup {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .kamon-badge {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-md);
+    background: var(--color-surface-subtle);
+    border: 1px solid var(--color-accent);
+    display: grid;
+    place-items: center;
+    color: var(--color-text);
+    flex-shrink: 0;
+  }
+
+  .brand-title {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.025em;
+  }
+
+  .brand-sub {
+    margin: 2px 0 0;
+    font-size: 0.875rem;
+    color: var(--color-text-muted);
+  }
+
+  .theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    font-family: var(--font-family-mono);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-text);
+    background: var(--color-surface-subtle);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+
+  .theme-toggle:hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
+
+  h2 {
+    margin: 32px 0 12px;
+    font-size: 1.125rem;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.015em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  h2::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--color-accent);
+    flex-shrink: 0;
+  }
+
+  p.section-note {
+    margin: 0 0 16px;
+    font-size: 0.875rem;
+    color: var(--color-text-muted);
+    max-width: 72ch;
+  }
+
+  .hero-frame {
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-surface-subtle);
+    padding: 12px;
+  }
+
+  .hero-frame svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: var(--radius-sm);
+  }
+
+  .hero-light-only { display: block; }
+  .hero-dark-only { display: none; }
+  [data-theme="dark"] .hero-light-only { display: none; }
+  [data-theme="dark"] .hero-dark-only { display: block; }
+
+  .swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+    gap: 12px;
+  }
+
+  .swatch {
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-subtle);
+    padding: 10px;
+    cursor: pointer;
+    text-align: left;
+    color: inherit;
+    font-family: inherit;
+    transition: border-color 120ms ease;
+  }
+
+  .swatch:hover { border-color: var(--color-accent); }
+
+  .swatch-chip {
+    height: 44px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--color-border-subtle);
+    margin-bottom: 8px;
+  }
+
+  .swatch-name {
+    font-family: var(--font-family-mono);
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-text);
+  }
+
+  .swatch-meta {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-family-mono);
+    font-size: 0.7rem;
+    color: var(--color-text-muted);
+    margin-top: 3px;
+  }
+
+  .marks-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+  }
+
+  .panel {
+    background: var(--color-surface-subtle);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-lg);
+    padding: 16px;
+  }
+
+  .icon-sizes {
+    display: flex;
+    align-items: flex-end;
+    gap: 18px;
+    margin-top: 12px;
+  }
+
+  .icon-sample {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-family-mono);
+    font-size: 0.72rem;
+    color: var(--color-text-muted);
+  }
+
+  .icon-box {
+    display: grid;
+    place-items: center;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-surface);
+    color: var(--color-text);
+  }
+
+  .type-scale {
+    display: grid;
+    gap: 10px;
+  }
+
+  .type-row {
+    display: grid;
+    grid-template-columns: 110px 1fr;
+    align-items: baseline;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
+  .type-row:last-child { border-bottom: none; }
+
+  .token-tag {
+    font-family: var(--font-family-mono);
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+  }
+
+  .ui-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px;
+  }
+
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .btn {
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    font-size: 0.875rem;
+    font-weight: 600;
+    border: 1px solid transparent;
+    cursor: pointer;
+  }
+
+  .btn-primary {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+  .btn-primary:hover { background: var(--color-accent-hover); }
+
+  .btn-secondary {
+    background: var(--color-surface);
+    color: var(--color-text);
+    border-color: var(--color-border);
+  }
+
+  .badge-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: var(--radius-full);
+    font-family: var(--font-family-mono);
+    font-size: 0.75rem;
+    font-weight: 600;
+    border: 1px solid currentColor;
+    background: var(--color-surface);
+  }
+  .badge-success { color: var(--color-success); }
+  .badge-warning { color: var(--color-warning); }
+  .badge-danger { color: var(--color-danger); }
+
+  .dialogue-card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-md);
+    padding: 14px;
+    font-size: 0.875rem;
+  }
+
+  .dialogue-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-family: var(--font-family-mono);
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+  }
+
+  .dialogue-card code {
+    font-family: var(--font-family-mono);
+    font-size: 0.8rem;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--color-surface-subtle);
+  }
+
+  .dodont {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 14px;
+  }
+
+  .dodont ul {
+    margin: 8px 0 0;
+    padding-left: 18px;
+    font-size: 0.875rem;
+  }
+
+  .dodont li { margin-bottom: 6px; }
+
+  .toast {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--color-text);
+    color: var(--color-surface);
+    font-family: var(--font-family-mono);
+    font-size: 0.78rem;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 160ms ease;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<main class="canvas">
+  <header class="topbar">
+    <div class="brand-lockup">
+      <div class="kamon-badge" aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none">
+          <path d="M4.5 5.5C6.5 9.5 9.5 11.5 12 11.5C14.5 11.5 17.5 9.5 19.5 5.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M7.5 13.5H16.5L18.5 17.5H5.5L7.5 13.5Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+          <path d="M12 4V20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="12" cy="8" r="1.6" fill="currentColor"/>
+          <circle cx="18.5" cy="12" r="1.6" fill="currentColor"/>
+          <path d="M18.5 13.6C18.5 15.8 16.4 17.5 12 17.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="brand-title">PR Samurai — Brand Showcase</h1>
+        <p class="brand-sub">Editorial Japanese-Swiss minimalism · Obsidian, Ivory Washi &amp; Hanko Vermilion</p>
+      </div>
+    </div>
+    <button class="theme-toggle" id="themeBtn" type="button">Theme: Light -> Dark</button>
+  </header>
+
+  <h2>Theme-Aware README Hero</h2>
+  <p class="section-note">Switches automatically via <code>&lt;picture&gt;</code> on GitHub Light and Dark themes (toggle above to inspect both).</p>
+  <div class="hero-frame">
+    <svg class="hero-light-only" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 220" fill="none">
+      <rect x="0.5" y="0.5" width="959" height="219" rx="14" fill="#F6F3EC" stroke="#E3DDD0"/>
+      <line x1="224" y1="36" x2="224" y2="184" stroke="#E3DDD0"/>
+      <g transform="translate(112, 110)">
+        <circle r="66" fill="#EDE8DD" stroke="#B82923" stroke-width="2.5"/>
+        <circle r="56" stroke="#111315" stroke-opacity="0.14"/>
+        <circle cy="-14" r="20" fill="#B82923"/>
+        <path d="M-34 -24C-24 -2 -11 7 0 7C11 7 24 -2 34 -24" stroke="#111315" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M-21 15H21L28 31H-28L-21 15Z" fill="#111315"/>
+        <path d="M0 -34V38" stroke="#111315" stroke-width="4.5" stroke-linecap="round"/>
+        <circle cy="-14" r="5" fill="#FCFBF8"/>
+        <circle cx="30" cy="6" r="5" fill="#B82923"/>
+        <path d="M30 11C30 22 20 31 0 31" stroke="#B82923" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+      <text x="260" y="92" fill="#111315" font-family="Inter,system-ui,sans-serif" font-size="44" font-weight="700" letter-spacing="-0.03em">PR Samurai</text>
+      <text x="262" y="126" fill="#544F49" font-family="Inter,system-ui,sans-serif" font-size="18">Conversational, read-only GitHub PR reviewer for bb — no webhooks, fail-closed.</text>
+      <line x1="262" y1="146" x2="780" y2="146" stroke="#E3DDD0"/>
+      <text x="262" y="172" fill="#B82923" font-family="JetBrains Mono,monospace" font-size="13" font-weight="600" letter-spacing="0.08em">GI  ·  MAKOTO  ·  YU  ·  REI  ·  MEIYO</text>
+      <g transform="translate(868, 110)">
+        <rect x="-24" y="-36" width="48" height="72" rx="6" stroke="#B82923" stroke-width="2.2"/>
+        <line x1="-12" y1="-16" x2="12" y2="-16" stroke="#B82923" stroke-width="2.2" stroke-linecap="round"/>
+        <line x1="0" y1="-22" x2="0" y2="22" stroke="#B82923" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M-12 6C-6 14 6 14 12 6" stroke="#B82923" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cy="-2" r="3" fill="#B82923"/>
+      </g>
+    </svg>
+    <svg class="hero-dark-only" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 220" fill="none">
+      <rect x="0.5" y="0.5" width="959" height="219" rx="14" fill="#111315" stroke="#272C32"/>
+      <line x1="224" y1="36" x2="224" y2="184" stroke="#272C32"/>
+      <g transform="translate(112, 110)">
+        <circle r="66" fill="#1A1D21" stroke="#E85D55" stroke-width="2.5"/>
+        <circle r="56" stroke="#F6F3EC" stroke-opacity="0.14"/>
+        <circle cy="-14" r="20" fill="#E85D55"/>
+        <path d="M-34 -24C-24 -2 -11 7 0 7C11 7 24 -2 34 -24" stroke="#F6F3EC" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M-21 15H21L28 31H-28L-21 15Z" fill="#F6F3EC"/>
+        <path d="M0 -34V38" stroke="#F6F3EC" stroke-width="4.5" stroke-linecap="round"/>
+        <circle cy="-14" r="5" fill="#111315"/>
+        <circle cx="30" cy="6" r="5" fill="#E85D55"/>
+        <path d="M30 11C30 22 20 31 0 31" stroke="#E85D55" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+      <text x="260" y="92" fill="#F6F3EC" font-family="Inter,system-ui,sans-serif" font-size="44" font-weight="700" letter-spacing="-0.03em">PR Samurai</text>
+      <text x="262" y="126" fill="#C7C1B7" font-family="Inter,system-ui,sans-serif" font-size="18">Conversational, read-only GitHub PR reviewer for bb — no webhooks, fail-closed.</text>
+      <line x1="262" y1="146" x2="780" y2="146" stroke="#272C32"/>
+      <text x="262" y="172" fill="#E85D55" font-family="JetBrains Mono,monospace" font-size="13" font-weight="600" letter-spacing="0.08em">GI  ·  MAKOTO  ·  YU  ·  REI  ·  MEIYO</text>
+      <g transform="translate(868, 110)">
+        <rect x="-24" y="-36" width="48" height="72" rx="6" stroke="#E85D55" stroke-width="2.2"/>
+        <line x1="-12" y1="-16" x2="12" y2="-16" stroke="#E85D55" stroke-width="2.2" stroke-linecap="round"/>
+        <line x1="0" y1="-22" x2="0" y2="22" stroke="#E85D55" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M-12 6C-6 14 6 14 12 6" stroke="#E85D55" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cy="-2" r="3" fill="#E85D55"/>
+      </g>
+    </svg>
+  </div>
+
+  <h2>Semantic Palette &amp; WCAG 2.1 AA Tokens</h2>
+  <p class="section-note">Click any swatch to copy its CSS custom property. All text pairs exceed 5.4:1 (AA &gt;= 4.5:1) and interactive borders exceed 5.2:1 (AA &gt;= 3.0:1) in both themes.</p>
+  <div class="swatch-grid" id="swatchGrid"></div>
+
+  <h2>Kamon Icon Scale (BB Manifest Mask)</h2>
+  <div class="marks-row">
+    <div class="panel">
+      <div class="token-tag">assets/icon.svg — Monochrome currentColor mask</div>
+      <div class="icon-sizes">
+        <div class="icon-sample">
+          <div class="icon-box" style="width:28px;height:28px"><svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M4.5 5.5C6.5 9.5 9.5 11.5 12 11.5C14.5 11.5 17.5 9.5 19.5 5.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 13.5H16.5L18.5 17.5H5.5L7.5 13.5Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M12 4V20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="8" r="1.6" fill="currentColor"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor"/><path d="M18.5 13.6C18.5 15.8 16.4 17.5 12 17.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></div>
+          <span>16px</span>
+        </div>
+        <div class="icon-sample">
+          <div class="icon-box" style="width:36px;height:36px"><svg viewBox="0 0 24 24" width="24" height="24" fill="none"><path d="M4.5 5.5C6.5 9.5 9.5 11.5 12 11.5C14.5 11.5 17.5 9.5 19.5 5.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 13.5H16.5L18.5 17.5H5.5L7.5 13.5Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M12 4V20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="8" r="1.6" fill="currentColor"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor"/><path d="M18.5 13.6C18.5 15.8 16.4 17.5 12 17.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></div>
+          <span>24px</span>
+        </div>
+        <div class="icon-sample">
+          <div class="icon-box" style="width:56px;height:56px;color:var(--color-accent)"><svg viewBox="0 0 24 24" width="36" height="36" fill="none"><path d="M4.5 5.5C6.5 9.5 9.5 11.5 12 11.5C14.5 11.5 17.5 9.5 19.5 5.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 13.5H16.5L18.5 17.5H5.5L7.5 13.5Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M12 4V20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="8" r="1.6" fill="currentColor"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor"/><path d="M18.5 13.6C18.5 15.8 16.4 17.5 12 17.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></div>
+          <span>36px accent</span>
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="token-tag">Typography scale (tokens.json -> font.size.*)</div>
+      <div class="type-scale">
+        <div class="type-row"><span class="token-tag">font.size.xl</span><span style="font-size:1.5rem;font-weight:700;letter-spacing:-0.02em;line-height:1.15">Guarding the gates of main</span></div>
+        <div class="type-row"><span class="token-tag">font.size.base</span><span style="font-size:1rem">Evidence-backed findings with exact file:line scenarios.</span></div>
+        <div class="type-row"><span class="token-tag">font.family.mono</span><span style="font-family:var(--font-family-mono);font-size:0.82rem;color:var(--color-text-muted)">HEAD: f6cec76 · src/github-client.ts:665</span></div>
+      </div>
+    </div>
+  </div>
+
+  <h2>Core UI Primitives &amp; Verdict States</h2>
+  <div class="ui-grid">
+    <div class="panel">
+      <div class="btn-row">
+        <button class="btn btn-primary" type="button">Run PR Review</button>
+        <button class="btn btn-secondary" type="button">Poll Dry-Run</button>
+      </div>
+      <div class="badge-row">
+        <span class="badge badge-success">APPROVE · can_merge</span>
+        <span class="badge badge-warning">COMMENT · question</span>
+        <span class="badge badge-danger">REQUEST_CHANGES · blocked</span>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="dialogue-card">
+        <div class="dialogue-head">
+          <span>@pr-samurai[bot] · shogun-samurai</span>
+          <span>HEAD f6cec76</span>
+        </div>
+        Сёгун, на <code>src/github-client.ts:665</code> проверка <code>test-auth</code> брала закэшированный логин после разлогина. Ставлю <code>REQUEST_CHANGES</code> до сброса кэша на <code>bypassCache</code>.
+      </div>
+    </div>
+  </div>
+
+  <h2>Do &amp; Don't</h2>
+  <div class="dodont">
+    <div class="panel">
+      <strong style="color:var(--color-success)">Do</strong>
+      <ul>
+        <li>Pair light/dark hero SVGs via <code>&lt;picture&gt;</code> for GitHub themes.</li>
+        <li>Keep vermilion strictly as the single hanko accent and seal.</li>
+        <li>Always pair status colors with explicit text verdicts (<code>APPROVE</code> / <code>REQUEST_CHANGES</code>).</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <strong style="color:var(--color-danger)">Don't</strong>
+      <ul>
+        <li>Never add text, letters, or watermarks inside <code>assets/avatar.png</code>.</li>
+        <li>Never introduce competing purple/cyan gradients or decorative emoji walls.</li>
+        <li>Never approve a PR out of politeness when a real defect exists (<em>Yu</em>).</li>
+      </ul>
+    </div>
+  </div>
+</main>
+<div class="toast" id="toast">Copied</div>
+<script>
+  const TOKENS = [
+    { key: "--color-surface", light: "#F6F3EC", dark: "#111315", ratioL: "canvas", ratioD: "canvas" },
+    { key: "--color-surface-subtle", light: "#EDE8DD", dark: "#1A1D21", ratioL: "card", ratioD: "card" },
+    { key: "--color-text", light: "#111315", dark: "#F6F3EC", ratioL: "16.8:1", ratioD: "16.8:1" },
+    { key: "--color-text-muted", light: "#544F49", dark: "#C7C1B7", ratioL: "7.3:1", ratioD: "10.4:1" },
+    { key: "--color-border", light: "#6B655D", dark: "#9B948A", ratioL: "5.2:1", ratioD: "6.2:1" },
+    { key: "--color-accent", light: "#B82923", dark: "#E85D55", ratioL: "5.6:1", ratioD: "5.4:1" },
+    { key: "--color-accent-hover", light: "#96201B", dark: "#F27B74", ratioL: "8.1:1", ratioD: "7.0:1" },
+    { key: "--color-on-accent", light: "#FCFBF8", dark: "#111315", ratioL: "6.0:1", ratioD: "5.4:1" },
+    { key: "--color-success", light: "#1B6846", dark: "#52CC92", ratioL: "6.1:1", ratioD: "9.2:1" },
+    { key: "--color-warning", light: "#8A5207", dark: "#E8AD4F", ratioL: "5.8:1", ratioD: "9.3:1" },
+    { key: "--color-danger", light: "#A82020", dark: "#F26B6B", ratioL: "6.6:1", ratioD: "6.3:1" }
+  ];
+
+  const html = document.documentElement;
+  const grid = document.getElementById("swatchGrid");
+  const btn = document.getElementById("themeBtn");
+  const toast = document.getElementById("toast");
+
+  function showToast(msg) {
+    toast.textContent = msg;
+    toast.classList.add("show");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toast.classList.remove("show"), 1300);
+  }
+
+  function renderSwatches() {
+    const dark = html.getAttribute("data-theme") === "dark";
+    btn.textContent = dark ? "Theme: Dark -> Light" : "Theme: Light -> Dark";
+    grid.innerHTML = "";
+    for (const t of TOKENS) {
+      const hex = dark ? t.dark : t.light;
+      const ratio = dark ? t.ratioD : t.ratioL;
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = "swatch";
+      el.innerHTML =
+        `<div class="swatch-chip" style="background:${hex}"></div>` +
+        `<div class="swatch-name">${t.key}</div>` +
+        `<div class="swatch-meta"><span>${hex}</span><span>${ratio}</span></div>`;
+      el.addEventListener("click", () => {
+        if (navigator.clipboard) navigator.clipboard.writeText(`var(${t.key})`).catch(() => {});
+        showToast(`Copied var(${t.key}) (${hex})`);
+      });
+      grid.appendChild(el);
+    }
+  }
+
+  btn.addEventListener("click", () => {
+    const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    html.setAttribute("data-theme", next);
+    renderSwatches();
+  });
+
+  if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+    html.setAttribute("data-theme", "dark");
+  }
+  renderSwatches();
+</script>
+</body>
+</html>

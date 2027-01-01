@@ -1,55 +1,123 @@
-# PR Samurai (`bb-plugin-pr-samurai`)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/hero-light.svg">
+    <img src="assets/hero-light.svg" alt="PR Samurai — Conversational, read-only GitHub PR reviewer for bb" width="960">
+  </picture>
+</p>
 
-A lightweight, open-source **bb** plugin for Bushido-guided, conversational, read-only GitHub Pull Request reviews — with inline diff comments, real GitHub App review verdicts (`APPROVE` / `REQUEST_CHANGES` / `COMMENT`), zero webhooks or open ports, and configurable persona presets.
+<p align="center">
+  <strong>Conversational, read-only GitHub PR reviewer for <a href="https://getbb.app">bb</a> — inline diff comments, real GitHub App verdicts, zero webhooks, fail-closed by default.</strong>
+</p>
 
-## The Bushido Code of PR Review
+<p align="center">
+  <img src="https://img.shields.io/badge/license-MIT-1B6846" alt="MIT License">
+  <img src="https://img.shields.io/badge/node-%3E%3D22-111315" alt="Node 22+">
+  <img src="https://img.shields.io/badge/bb%20SDK-%3E%3D0.6.255-B82923" alt="bb Plugin SDK 0.6.255+">
+</p>
 
-Every review performed by **PR Samurai** is governed by five engineering virtues:
+<p align="center">
+  <a href="#quick-start-2-minutes">Quick Start</a> ·
+  <a href="#github-app-setup-5-steps-no-webhooks">GitHub App</a> ·
+  <a href="#the-bushido-code">Bushido Code</a> ·
+  <a href="#security-permissions--cost">Security</a> ·
+  <a href="#cli--settings-reference">Reference</a> ·
+  <a href="docs/brand/brandbook.md">Brandbook</a>
+</p>
 
-| Virtue | Principle | What it means in a PR review |
+---
+
+### What a review dialogue looks like
+
+*(Illustrative PR conversation transcript showing inline hunk feedback, pushback, and follow-up re-review.)*
+
+> **@author** on PR `#42`:
+> `@pr-samurai проверь обработку кэша токена, пожалуйста.`
+>
+> **@pr-samurai[bot]** — `REQUEST_CHANGES` · `HEAD: 19c52c080c47ac60b8a76597302ae84c88c1e7bf`
+>
+> Inline on `src/github-client.ts:665` (`RIGHT`):
+> > **[limited]** `testAuth()` reads `this.cachedLogin` on the reused client instance, so after `gh auth logout` or `gh auth switch` it still returns `OK` without querying `gh api user`. Pass `{ bypassCache: true }` and clear `this.cachedLogin` on failure.
+>
+> General comment:
+> > Сёгун, основная логика чистая, но `testAuth()` не ловит разлогин на переиспользуемом клиенте — прошу правку перед мержем.
+> > **Coverage:** Checked diff of `src/github-client.ts` and `tests/github-client-and-parser.test.ts` against `AGENTS.md`. Runtime GitHub API calls were not executed (read-only static diff review).
+>
+> **@author** (after pushing fix commit `f6cec76`):
+> `@pr-samurai поправил с bypassCache и добавил тест — посмотри ещё раз.`
+>
+> **@pr-samurai[bot]** — `APPROVE` · `HEAD: f6cec76b3f771ae53d548c624fac6704421e2bc2`
+> > Сёгун, кэш сбрасывается корректно, тест фиксирует смену аккаунта и отказ. Ворота в `main` открыты (`can_merge`).
+
+---
+
+## The Bushido Code
+
+Every review — regardless of persona preset — follows five evidence-based virtues:
+
+| Virtue | Principle | Behavior in PR reviews |
 |---|---|---|
-| **Gi** *(Justice / Прямота)* | Evidence over opinion | Every finding cites an exact `file:line` and a concrete failure scenario or violated rule — never stylistic nitpicks without a rule. |
-| **Makoto** *(Veracity / Искренность)* | Honest coverage | Every review includes a truthful `Coverage` section stating what was verified and what the blade did not touch. |
-| **Yu** *(Courage / Смелость)* | Firm verdicts | Never grants `APPROVE` out of politeness — issues `REQUEST_CHANGES` whenever a real defect stands in the path to `main`, even when debating the Shogun. |
-| **Rei** *(Respect / Уважение)* | Judge code, not people | Engages directly in PR dialogue and honestly concedes when the author's counter-argument or trade-off is sound. |
-| **Meiyo** *(Honor / Честь ремесла)* | Signal over noise | Never pads a review to look busy — strikes straight to what actually matters. |
+| **Gi** *(Justice / Прямота)* | Evidence over taste | Every finding names an exact `file:line` and concrete failure scenario or violated rule — no undocumented style nitpicks. |
+| **Makoto** *(Veracity / Искренность)* | Honest coverage | Always reports what was checked and what was not inspected (truncated files, binary files, unexecuted tests). |
+| **Yu** *(Courage / Смелость)* | Firm verdicts | Never grants `APPROVE` out of politeness — issues `REQUEST_CHANGES` whenever a real defect blocks `main`. |
+| **Rei** *(Respect / Уважение)* | Judge code, not people | Engages directly in PR dialogue and concedes honestly when the author's counter-argument or trade-off is sound. |
+| **Meiyo** *(Honor / Честь ремесла)* | Signal over noise | Never pads reviews to look busy; focuses on real defects, risks, and missing tests. |
 
 ---
 
-## Features
+## Quick Start (2 minutes)
 
-- **No webhooks, no public server**: polls open pull requests across all repositories of configured GitHub owners/organizations using bb's native `schedule`, skipping unchanged PRs with zero extra API calls.
-- **Two authentication modes**:
-  - **GitHub App (recommended)**: local `.pem` private key + built-in `node:crypto` RS256 JWT signing (zero extra crypto dependencies) → posts as `pr-samurai[bot]` (or your app slug) with real `APPROVE`, `REQUEST_CHANGES`, and `COMMENT` statuses.
-  - **`gh` CLI fallback**: 1-minute quickstart using your local GitHub CLI session (posts as `COMMENT`).
-- **Conversational PR dialogue**: reads prior bot reviews, inline threads, and author replies so you can ask for a specific focus, debate a finding, or request a re-review after fixes.
-- **Split GitHub output**:
-  - Line-specific findings are posted as **inline PR review comments** validated strictly against unified diff hunks (out-of-hunk lines are relocated to the summary body, plus automatic HTTP `422` fallback so a review is never lost).
-  - General/architectural notes, direct conversational reply, verdict, exact 40-char `HEAD` SHA, and `Coverage` are posted in the **overall PR review body**.
-- **Security by default (fail-closed)**:
-  - `pollingEnabled` starts `false`.
-  - `allowedAuthors` is mandatory for polling — while empty, polling refuses to run reviews so external commenters on public repositories cannot burn your quota.
-  - Strictly **read-only** at exact `headSha`: PR code is never checked out or executed; untrusted PR text, diffs, comments, and guidance files are framed with per-prompt random nonce delimiters.
-  - Idempotent per-PR state (`processedCommentIds`, `lastReviewedSha`, in-flight lock) prevents duplicate reviews.
-- **Pluggable review rules**: automatically reads `AGENTS.md` and `CLAUDE.md` from the PR's `headSha`, and optionally loads Castframe review skills (`code-review`, `engineering-review-axes`, `document-review`) based on the diff's file types.
-- **Configurable persona & language**: choose between `shogun-samurai`, `calm-sensei`, `neutral-engineer`, or `custom` via `personaPreset` + `customPersonaPrompt`, with `reviewLanguage` (`auto` / `en` / `ru`).
+### Prerequisites
+
+- **bb** `>= 0.50.0` (Plugin SDK `>= 0.6.255`) and **Node.js** `>= 22.0.0`
+- Either a personal **GitHub App** (recommended: real `APPROVE` / `REQUEST_CHANGES` statuses) or an authenticated local **`gh` CLI** (`COMMENT`-only fallback)
+
+### 1. Install the plugin into bb
+
+```bash
+bb plugin install https://github.com/valykhin/bb-plugin-pr-samurai
+# Or from a local checkout:
+bb plugin install .
+```
+
+### 2. Configure auth and run your first dry-run
+
+**Fastest check with `gh` CLI (1 minute, `COMMENT` only):**
+
+```bash
+bb plugin config pr-samurai set authMode gh-cli
+bb plugin config pr-samurai set owners "your-github-username"
+bb plugin config pr-samurai set allowedAuthors "your-github-username"
+bb pr-samurai test-auth
+bb pr-samurai review your-org/your-repo#42 --dry-run
+```
+
+Expected output from `bb pr-samurai test-auth`:
+
+```text
+Auth mode: gh-cli
+Status: OK
+Identity: your-github-username
+Detail: Authenticated via gh CLI as @your-github-username (fallback mode: reviews are posted as COMMENT).
+```
 
 ---
 
-## 2-Minute GitHub App Setup (No Webhooks)
+## GitHub App Setup (5 steps, no webhooks)
 
-1. **Create the App**: open **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**.
-   - Name it (e.g. `pr-samurai` or `my-pr-samurai` — its slug becomes your `@<slug>[bot]` mention handle) and set any Homepage URL (such as your repository URL).
-2. **Disable Webhooks**: uncheck **Webhook → Active** (PR Samurai polls locally from bb and never needs an inbound URL or open port).
-3. **Set minimal Repository permissions**:
-   - **Pull requests**: `Read and write`
-   - **Issues**: `Read and write`
-   - **Contents**: `Read-only`
-   - Leave everything else `No access`.
-4. **Generate a Private Key**: on the app's settings page, copy the **App ID**, click **Generate a private key**, and save the `.pem` file somewhere private on your machine (outside any git repository, e.g. `~/.config/bb-plugin-pr-samurai/app.pem`).
-5. **Install the App**: click **Install App** in the sidebar and install it on your account or organization (all repositories or selected repositories).
+Use a personal GitHub App so reviews post as `pr-samurai[bot]` (or your custom app slug) with real **`APPROVE`**, **`REQUEST_CHANGES`**, and **`COMMENT`** statuses — without exposing any port or webhook URL.
 
-Then configure the plugin in **bb → Settings → Installed plugins → PR Samurai** (or via `bb plugin config`):
+1. **Create the App:** open **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**. Name it (e.g. `pr-samurai` or `my-pr-samurai`), set any Homepage URL, and optionally upload [`assets/avatar.png`](assets/avatar.png) as the app avatar.
+2. **Disable Webhooks:** uncheck **Webhook → Active** (PR Samurai polls from bb locally).
+3. **Grant minimal Repository permissions:**
+   - **Pull requests:** `Read and write`
+   - **Issues:** `Read and write`
+   - **Contents:** `Read-only`
+   - Leave all other permissions set to `No access`.
+4. **Generate a Private Key:** copy the numeric **App ID**, click **Generate a private key**, and save the `.pem` file outside any git repo (for example `~/.config/bb-plugin-pr-samurai/app.pem`).
+5. **Install the App:** click **Install App** and install it on your user account or organization (all repositories or selected repositories).
+
+Configure and enable polling in **bb → Settings → Installed plugins → PR Samurai** or via CLI:
 
 ```bash
 bb plugin config pr-samurai set authMode github-app
@@ -58,125 +126,86 @@ bb plugin config pr-samurai set privateKeyPath "~/.config/bb-plugin-pr-samurai/a
 bb plugin config pr-samurai set owners "your-github-username"
 bb plugin config pr-samurai set allowedAuthors "your-github-username"
 bb pr-samurai test-auth
+bb pr-samurai poll --dry-run
 bb plugin config pr-samurai set pollingEnabled true
 ```
-
-> **Quickstart with `gh` CLI (1 minute):** if you already ran `gh auth login`, skip the GitHub App and run:
-> ```bash
-> bb plugin config pr-samurai set authMode gh-cli
-> bb plugin config pr-samurai set owners "your-github-username"
-> bb plugin config pr-samurai set allowedAuthors "your-github-username"
-> bb pr-samurai test-auth
-> ```
-> In `gh-cli` mode, all reviews are published as `COMMENT`.
 
 ---
 
 ## Persona Presets, Triggers & Language
 
-### Persona presets (`personaPreset` + `customPersonaPrompt`)
-
-- **`shogun-samurai`** *(default)* — noble samurai standing watch at the gates of `main`; addresses the author respectfully as **«Сёгун»** (Russian) or **“Shogun”** (English); concise, sharp, and grounded in evidence without theatrical clownery.
-- **`calm-sensei`** — composed, restrained senior mentor explaining trade-offs and asking incisive questions.
-- **`neutral-engineer`** — plain, direct staff-engineer prose with no samurai imagery or honorifics, keeping the same Bushido evidence discipline.
-- **`custom`** — replaces the preset voice with your `customPersonaPrompt` (while keeping the Bushido evidence rules). When `customPersonaPrompt` is non-empty alongside a built-in preset, it is appended as additional style guidance.
-
-### Trigger patterns (`triggerPatterns`, one per line)
-
-Default:
-
-```text
-@pr-samurai
-@bot
-```
-
-You can add custom `@aliases`, plain phrases (case-insensitive), or `/regex/flags`:
-
-```text
-@pr-samurai
-@bot
-/^(please\s+)?review(\s+this)?\b/i
-/перепроверь|посмотри/i
-```
-
-- `@pr-samurai` and any `@handle` line match case-insensitively with mention boundaries (including optional `[bot]` suffix, without false-matching `@pr-samurai-other`).
-- `@bot` expands automatically to your resolved GitHub App slug (or `botLogin`).
-
-### Review language (`reviewLanguage`)
-
-- `auto` *(default)*: replies in Russian when the triggering comment (or `--focus`, or PR title/body for bare `@pr-samurai` mentions) is in Russian, and in English otherwise.
-- `en` / `ru`: always review in the chosen language.
-
----
-
-## CLI Commands
-
-```bash
-# Verify GitHub App JWT + installations (or live gh CLI auth)
-bb pr-samurai test-auth
-
-# Inspect readiness, fail-closed allowlist, persona preset, active runs, and recent reviews
-bb pr-samurai status
-
-# Review one PR on demand (supports full URL or owner/repo#number)
-bb pr-samurai review https://github.com/owner/repo/pull/42
-bb pr-samurai review owner/repo#42 --dry-run --focus "check auth edge cases" --language en
-
-# Run a single polling pass immediately
-bb pr-samurai poll --dry-run
-bb pr-samurai poll
-```
-
----
-
-## Settings Reference
-
-| Setting | Default | Description |
+| Setting | Options / Default | Behavior |
 |---|---|---|
-| `authMode` | `github-app` | `github-app` (APPROVE / REQUEST_CHANGES / COMMENT) or `gh-cli` (COMMENT only). |
-| `appId` | `""` | GitHub App numeric ID. |
-| `installationId` | `""` | Optional installation ID; auto-discovered per owner/repo when empty. |
-| `privateKeyPath` | `""` | Local path to the `.pem` private key (supports `~`). |
-| `privateKeyPem` | _(secret)_ | Optional secret setting alternative to `privateKeyPath` (stored in bb's `0600` secrets dir). |
-| `botLogin` | `""` | Optional handle override without `@` or `[bot]`. Auto-discovered when empty. |
-| `pollingEnabled` | `false` | Enables scheduled polling. |
-| `pollIntervalMinutes` | `2` | Minimum minutes between scheduled poll passes (`1`–`60`). |
-| `owners` | `""` | Comma/newline-separated GitHub owners or organizations to poll. |
-| `includeRepos` | `""` | Optional `owner/repo` allowlist. |
-| `ignoreRepos` | `""` | Optional `owner/repo` denylist. |
-| `allowedAuthors` | `""` | **Required for polling (fail-closed)**: GitHub logins allowed to trigger reviews. |
-| `triggerPatterns` | `@pr-samurai` / `@bot` | Newline-separated trigger rules (`@pr-samurai`, `@bot`, custom `@handles`, plain text, or `/regex/flags`). |
-| `reviewOnOpen` | `false` | Auto-review non-draft PRs by `allowedAuthors` once per new `headSha`. |
-| `personaPreset` | `shogun-samurai` | `shogun-samurai`, `calm-sensei`, `neutral-engineer`, or `custom`. |
-| `customPersonaPrompt` | `""` | Optional extra style prompt (appended to preset, or replaces preset voice when `personaPreset=custom`). |
-| `reviewLanguage` | `auto` | `auto`, `en`, or `ru`. |
-| `projectId` | _(personal / first project)_ | BB project where hidden reviewer threads are spawned. Prefer bb's Personal project or a dedicated empty/scratch project for strongest isolation. |
-| `providerId` | `""` | Optional BB agent provider override. |
-| `model` | `""` | Optional model override. |
-| `reasoningLevel` | `""` | Optional reasoning level override (e.g. `medium`, `high`). |
-| `castframePath` | `""` | Optional local Castframe checkout path for loading review method skills. |
-| `maxConcurrency` | `2` | Maximum parallel reviewer threads (`1`–`8`). |
-| `reviewTimeoutSeconds` | `300` | Timeout per reviewer thread (`30`–`1800`). |
-| `maxDiffBytes` | `120000` | Diff size cap per prompt (`16384`–`500000`); overflow is noted in Coverage. |
-| `autoArchiveThreads` | `true` | Archive and stop hidden reviewer threads right after completion. |
+| `personaPreset` | **`shogun-samurai`** *(default)*, `calm-sensei`, `neutral-engineer`, `custom` | `shogun-samurai` addresses the author as «Сёгун» (`ru`) or “Shogun” (`en`); `calm-sensei` uses a restrained mentor voice; `neutral-engineer` uses plain staff-engineer prose with zero samurai imagery. |
+| `customPersonaPrompt` | `""` (max 4096 chars) | Appended to the active preset, or replaces the preset voice when `personaPreset=custom`. |
+| `triggerPatterns` | `@pr-samurai` and `@bot` *(one per line)* | Supports case-insensitive `@handle` mention boundaries, plain substrings, or `/regex/flags`. |
+| `reviewLanguage` | **`auto`** *(default)*, `en`, `ru` | `auto` replies in the language of the triggering comment (or `--focus`, falling back to PR title/body for bare `@pr-samurai` mentions). |
+| `castframePath` | `""` | Optional local Castframe checkout path; loads `code-review` + `engineering-review-axes` and/or `document-review` matching the diff's file types, alongside repo `AGENTS.md`/`CLAUDE.md` fetched at `headSha`. |
 
 ---
 
-## Development
+## Security, Permissions & Cost
+
+| Boundary | What PR Samurai does |
+|---|---|
+| **Fail-closed polling** | `pollingEnabled` defaults to `false`. While `allowedAuthors` is empty, scheduled polling and `bb pr-samurai poll` refuse to trigger reviews so external commenters on public repos cannot consume quota. |
+| **Strictly read-only** | Fetches PR metadata, diffs, comments, reviews, and `AGENTS.md`/`CLAUDE.md` via GitHub API at the exact 40-char `headSha`. Never clones, checks out, or executes PR code. |
+| **Untrusted-data framing** | All PR titles, bodies, comments, diffs, and repo guidance files are wrapped in per-prompt random nonce tags (`<untrusted-pr-*-<nonce>>`). |
+| **Isolated bb threads** | Spawns hidden bb threads (`visibility: "hidden"`, `parentNotifications: "off"`), defaults to bb's Personal project when `projectId` is unset, and archives + stops every worker thread in `finally`. |
+| **Credentials & local state** | Local `.pem` path or bb `0600` secret setting (`privateKeyPem`); RS256 JWTs signed in-process via Node's built-in `node:crypto` with zero third-party JWT libraries. Per-PR idempotency state (`processedCommentIds`, `lastReviewedSha`, `lastSeenUpdatedAt`, in-flight lock) is stored in `bb.storage.kv`. |
+| **Network & token budget** | Polls GitHub API on schedule (skips unchanged PRs with 0 extra requests; fetches diffs only after a trigger matches). Bounded by `maxConcurrency`, `reviewTimeoutSeconds`, and `maxDiffBytes`. |
+
+### When not to use PR Samurai
+
+- You need reviews that execute untrusted PR build or test suites — run those in an isolated CI runner (GitHub Actions) alongside PR Samurai's static read-only review.
+- You need a multi-tenant cloud webhook service shared across an organization without a local bb host.
+
+---
+
+## CLI & Settings Reference
+
+### CLI commands
+
+| Command | Purpose |
+|---|---|
+| `bb pr-samurai test-auth [--json]` | Live-verify GitHub App JWT/installations or `gh` CLI auth without posting. |
+| `bb pr-samurai status [--json]` | Inspect auth mode, polling readiness, fail-closed `allowedAuthors`, persona preset, active concurrency, and recent runs. |
+| `bb pr-samurai poll [--dry-run] [--json]` | Run one immediate polling pass across configured owners/repos (still enforces `allowedAuthors`). |
+| `bb pr-samurai review <PR_URL\|owner/repo#n> [--dry-run] [--focus "..."] [--language auto\|en\|ru] [--json]` | Review a single pull request on demand. |
+
+### Key settings (`bb plugin config pr-samurai set <key> <value>`)
+
+| Setting | Default | Notes |
+|---|---|---|
+| `authMode` | `github-app` | `github-app` (`APPROVE`/`REQUEST_CHANGES`/`COMMENT`) or `gh-cli` (`COMMENT`). |
+| `appId` / `installationId` | `""` | GitHub App ID; `installationId` auto-discovers per owner/repo when empty. |
+| `privateKeyPath` / `privateKeyPem` | `""` / *(secret)* | Path to `.pem` file (supports `~`) or bb `0600` secret setting. |
+| `pollingEnabled` / `pollIntervalMinutes` | `false` / `2` | Scheduled polling toggle and minimum interval (`1`–`60` min). |
+| `owners` / `includeRepos` / `ignoreRepos` | `""` | Owners/orgs to poll plus optional `owner/repo` allowlist/denylist. |
+| `allowedAuthors` | `""` | Required for polling (fail-closed); comma/newline-separated GitHub logins. |
+| `reviewOnOpen` | `false` | Auto-review non-draft PRs by `allowedAuthors` once per new `headSha`. |
+| `projectId` / `providerId` / `model` / `reasoningLevel` | *(personal / defaults)* | Execution target for hidden bb reviewer threads. |
+| `maxConcurrency` / `reviewTimeoutSeconds` / `maxDiffBytes` / `autoArchiveThreads` | `2` / `300` / `120000` / `true` | Parallelism, wait timeout, diff cap, and worker cleanup. |
+
+---
+
+## Update, Uninstall & Troubleshooting
 
 ```bash
-npm install
-npm run typecheck
-npm test
-npm run build   # runs `bb plugin build`
+bb plugin reload pr-samurai   # reload after local edits
+bb plugin remove pr-samurai   # uninstall (removes secrets/ and files/)
+bb plugin logs pr-samurai -n 50
 ```
 
-Install locally into bb:
+- **Polling reports `allowedAuthors is empty`:** configure at least one GitHub username (`bb plugin config pr-samurai set allowedAuthors "your-login"`) before enabling `pollingEnabled`.
+- **Inline comments moved to summary:** PR Samurai strictly validates every line against GitHub diff hunks (and retries on HTTP `422`), relocating out-of-hunk comments into the review body so reviews never fail silently.
 
-```bash
-bb plugin install .
-```
+## Brand & Development
+
+- Brandbook, W3C DTCG tokens, and interactive showcase: [`docs/brand/brandbook.md`](docs/brand/brandbook.md), [`docs/brand/tokens.json`](docs/brand/tokens.json), [`docs/brand/preview.html`](docs/brand/preview.html).
+- Agent skill reference: [`skills/pr-samurai/SKILL.md`](skills/pr-samurai/SKILL.md).
+- Local verification: `npm install && npm run typecheck && npm test && npm run build`.
 
 ## License
 
-MIT
+[MIT](LICENSE)

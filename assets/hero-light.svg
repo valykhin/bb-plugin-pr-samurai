@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 220" width="960" height="220" fill="none" role="img" aria-label="PR Samurai — Evidence-based, read-only GitHub PR reviewer for bb">
+  <rect x="0.5" y="0.5" width="959" height="219" rx="14" fill="#F6F3EC" stroke="#E3DDD0"/>
+  <line x1="224" y1="36" x2="224" y2="184" stroke="#E3DDD0" stroke-width="1"/>
+
+  <!-- Kamon mark inside vermilion hanko ring -->
+  <g transform="translate(112, 110)">
+    <circle cx="0" cy="0" r="66" fill="#EDE8DD" stroke="#B82923" stroke-width="2.5"/>
+    <circle cx="0" cy="0" r="56" stroke="#111315" stroke-opacity="0.14" stroke-width="1"/>
+    <!-- Vermilion sun seal behind crest -->
+    <circle cx="0" cy="-14" r="20" fill="#B82923"/>
+    <!-- Samurai kabuto horns + vertical blade + PR merge branch -->
+    <path d="M-34 -24C-24 -2 -11 7 0 7C11 7 24 -2 34 -24" stroke="#111315" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M-21 15H21L28 31H-28L-21 15Z" fill="#111315"/>
+    <path d="M0 -34V38" stroke="#111315" stroke-width="4.5" stroke-linecap="round"/>
+    <circle cx="0" cy="-14" r="5" fill="#FCFBF8"/>
+    <circle cx="30" cy="6" r="5" fill="#B82923"/>
+    <path d="M30 11C30 22 20 31 0 31" stroke="#B82923" stroke-width="3.5" stroke-linecap="round"/>
+  </g>
+
+  <!-- Title & positioning -->
+  <text x="260" y="92" fill="#111315" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="44" font-weight="700" letter-spacing="-0.03em">PR Samurai</text>
+  <text x="262" y="126" fill="#544F49" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="400">Conversational, read-only GitHub PR reviewer for bb — no webhooks, fail-closed.</text>
+
+  <line x1="262" y1="146" x2="780" y2="146" stroke="#E3DDD0" stroke-width="1"/>
+  <text x="262" y="172" fill="#B82923" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="600" letter-spacing="0.08em">GI  ·  MAKOTO  ·  YU  ·  REI  ·  MEIYO</text>
+
+  <!-- Subtle hanko seal accent on the right -->
+  <g transform="translate(868, 110)">
+    <rect x="-24" y="-36" width="48" height="72" rx="6" fill="none" stroke="#B82923" stroke-width="2.2"/>
+    <line x1="-12" y1="-16" x2="12" y2="-16" stroke="#B82923" stroke-width="2.2" stroke-linecap="round"/>
+    <line x1="0" y1="-22" x2="0" y2="22" stroke="#B82923" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M-12 6C-6 14 6 14 12 6" stroke="#B82923" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="0" cy="-2" r="3" fill="#B82923"/>
+  </g>
+</svg>
