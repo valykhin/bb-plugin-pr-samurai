@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildPrDialogue, formatDialogueForPrompt } from "../src/dialogue.ts";
 import { emptyPrState } from "../src/state-store.ts";
 import {
+  canSkipUnchangedPr,
   checkAuthorPolicy,
   collectPendingTrigger,
   matchesTrigger,
@@ -268,5 +269,52 @@ describe("fail-closed author policy & trigger matching", () => {
     expect(rendered).toContain("reviewer-bot");
     expect(rendered).toContain("src/cache.ts:30");
     expect(rendered).toContain("please re-check");
+  });
+
+  it("skips unchanged external/bot PRs even when reviewOnOpen is true, but checks allowlisted authors (F-11)", () => {
+    const state = {
+      ...emptyPrState(),
+      lastSeenUpdatedAt: "2026-01-01T12:00:00Z",
+      lastReviewedSha: null,
+    };
+
+    expect(
+      canSkipUnchangedPr(
+        {
+          author: "dependabot[bot]",
+          updatedAt: "2026-01-01T12:00:00Z",
+          headSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          draft: false,
+        },
+        state,
+        { reviewOnOpen: true, allowedAuthors: ["alice"], botSlug: "review-bot" },
+      ),
+    ).toBe(true);
+
+    expect(
+      canSkipUnchangedPr(
+        {
+          author: "external-user",
+          updatedAt: "2026-01-01T12:00:00Z",
+          headSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          draft: false,
+        },
+        state,
+        { reviewOnOpen: true, allowedAuthors: ["alice"], botSlug: "review-bot" },
+      ),
+    ).toBe(true);
+
+    expect(
+      canSkipUnchangedPr(
+        {
+          author: "alice",
+          updatedAt: "2026-01-01T12:00:00Z",
+          headSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          draft: false,
+        },
+        state,
+        { reviewOnOpen: true, allowedAuthors: ["alice"], botSlug: "review-bot" },
+      ),
+    ).toBe(false);
   });
 });

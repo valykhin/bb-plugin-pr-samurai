@@ -30,7 +30,47 @@ const reviewerJsonSchema = z.object({
   followUpQuestions: z.array(z.string()).default([]),
 });
 
-const FENCED_JSON_RE = /```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```(?=[ \t]*(?:\r?\n|$))/gi;
+const FENCE_OPEN_RE = /^[ \t]*(`{3,})([^\r\n]*)$/;
+
+/**
+ * Scan Markdown fenced code blocks line-by-line so non-JSON code blocks (e.g. ```ts ... ```)
+ * consume their own closing fences and never desynchronize a subsequent ```json block.
+ */
+function extractJsonFenceCandidates(text: string): string[] {
+  const lines = text.split(/\r?\n/);
+  const candidates: string[] = [];
+  let activeTicks = 0;
+  let activeLang = "";
+  let buffer: string[] = [];
+
+  for (const line of lines) {
+    if (activeTicks === 0) {
+      const openMatch = FENCE_OPEN_RE.exec(line);
+      if (openMatch) {
+        activeTicks = openMatch[1]!.length;
+        activeLang = openMatch[2]!.trim().toLowerCase();
+        buffer = [];
+      }
+      continue;
+    }
+
+    const trimmed = line.trim();
+    if (trimmed.length >= activeTicks && /^`+$/.test(trimmed)) {
+      if (activeLang === "" || activeLang === "json") {
+        const body = buffer.join("\n").trim();
+        if (body) candidates.push(body);
+      }
+      activeTicks = 0;
+      activeLang = "";
+      buffer = [];
+      continue;
+    }
+
+    buffer.push(line);
+  }
+
+  return candidates;
+}
 
 /**
  * Parse structured reviewer output from the BB agent's final assistant reply.
@@ -42,11 +82,7 @@ export function parseReviewerOutput(rawOutput: string): ParsedReviewOutput {
     throw new Error("Reviewer thread returned an empty response.");
   }
 
-  const candidates: string[] = [];
-  for (const match of trimmed.matchAll(FENCED_JSON_RE)) {
-    const body = match[1]?.trim();
-    if (body) candidates.push(body);
-  }
+  const candidates = extractJsonFenceCandidates(trimmed);
 
   // Also consider raw JSON if the response itself starts with `{`.
   const firstBrace = trimmed.indexOf("{");

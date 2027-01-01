@@ -288,4 +288,85 @@ describe("GitHub client adapters & review parser", () => {
     expect(comments.issueComments).toHaveLength(101);
     expect(comments.issueComments[100]!.id).toBe("issue:101");
   });
+
+  it("queries real authenticated gh user in testAuth and listReposForOwners even when botLogin is customized (F-09)", async () => {
+    const calledEndpoints: string[] = [];
+    const client = new GhCliClient("custom-bot", async (args) => {
+      const endpoint = args[args.length - 1]!;
+      calledEndpoints.push(endpoint);
+      if (endpoint === "user") {
+        return { exitCode: 0, stdout: JSON.stringify({ login: "alice" }), stderr: "" };
+      }
+      if (endpoint.startsWith("user/repos?affiliation=owner")) {
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify([
+            {
+              name: "private-app",
+              full_name: "alice/private-app",
+              private: true,
+              archived: false,
+              disabled: false,
+              default_branch: "main",
+              owner: { login: "alice" },
+            },
+          ]),
+          stderr: "",
+        };
+      }
+      return { exitCode: 1, stdout: "", stderr: "gh: Not Found (HTTP 404)" };
+    });
+
+    const auth = await client.testAuth();
+    expect(auth.ok).toBe(true);
+    expect(auth.login).toBe("alice");
+    expect(auth.botSlug).toBe("custom-bot");
+    expect(calledEndpoints).toContain("user");
+
+    const repos = await client.listReposForOwners(["alice"], [], []);
+    expect(repos.map((r) => r.fullName)).toEqual(["alice/private-app"]);
+    expect(calledEndpoints.some((e) => e.startsWith("user/repos?affiliation=owner"))).toBe(true);
+
+    // Unauthenticated gh must fail testAuth even with explicit botLogin
+    const failingClient = new GhCliClient("custom-bot", async () => ({
+      exitCode: 1,
+      stdout: "",
+      stderr: "not logged into any GitHub hosts",
+    }));
+    await expect(failingClient.testAuth()).rejects.toThrow(/not logged into/);
+  });
+
+  it("parses final ```json block cleanly when preceded by a non-json fenced code block containing braces (F-10)", () => {
+    const raw = [
+      "Here is the problematic snippet:",
+      "```ts",
+      "function demo() { return { ok: false }; }",
+      "```",
+      "",
+      "```json",
+      JSON.stringify({
+        verdict: "blocked",
+        reply: "Found a critical issue.",
+        summary: "Fix return value.",
+        inlineComments: [
+          {
+            path: "src/demo.ts",
+            line: 1,
+            side: "RIGHT",
+            severity: "blocking",
+            body: "Returns wrong value.",
+          },
+        ],
+        coverage: ["Checked src/demo.ts"],
+        followUpQuestions: [],
+      }),
+      "```",
+    ].join("\n");
+
+    const parsed = parseReviewerOutput(raw);
+    expect(parsed.rawFallback).toBe(false);
+    expect(parsed.verdict).toBe("blocked");
+    expect(parsed.inlineComments).toHaveLength(1);
+    expect(parsed.inlineComments[0]!.path).toBe("src/demo.ts");
+  });
 });

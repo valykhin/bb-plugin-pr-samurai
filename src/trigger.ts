@@ -292,14 +292,30 @@ export function collectPendingTrigger(
 
 /** Decide whether a PR can be skipped during polling without fetching comments or diffs. */
 export function canSkipUnchangedPr(
-  prSummary: Pick<PullRequestSummary, "updatedAt" | "headSha" | "draft">,
+  prSummary: Pick<PullRequestSummary, "author" | "updatedAt" | "headSha" | "draft">,
   state: PrReviewState,
-  reviewOnOpen: boolean,
+  options: {
+    reviewOnOpen: boolean;
+    allowedAuthors: readonly string[];
+    botSlug: string;
+    authMode?: AuthMode;
+  },
 ): boolean {
   if (!state.lastSeenUpdatedAt || state.lastSeenUpdatedAt !== prSummary.updatedAt) {
     return false;
   }
-  if (reviewOnOpen && !prSummary.draft && state.lastReviewedSha !== prSummary.headSha) {
+  if (
+    options.reviewOnOpen &&
+    !prSummary.draft &&
+    state.lastReviewedSha !== prSummary.headSha &&
+    checkAuthorPolicy({
+      author: prSummary.author,
+      botSlug: options.botSlug,
+      authMode: options.authMode ?? "github-app",
+      allowedAuthors: options.allowedAuthors,
+      isManualCli: false,
+    }).allowed
+  ) {
     return false;
   }
   return true;

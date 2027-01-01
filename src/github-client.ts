@@ -638,8 +638,7 @@ export class GhCliClient implements GitHubClient {
     return JSON.parse(res.stdout) as T;
   }
 
-  async resolveBotSlug(signal?: AbortSignal): Promise<string> {
-    if (this.explicitBotLogin) return this.explicitBotLogin;
+  private async resolveAuthenticatedLogin(signal?: AbortSignal): Promise<string> {
     if (this.cachedLogin) return this.cachedLogin;
     const user = await this.apiJson<{ login?: string }>("user", { signal });
     const login = (user.login ?? "").trim();
@@ -648,13 +647,19 @@ export class GhCliClient implements GitHubClient {
     return login;
   }
 
+  async resolveBotSlug(signal?: AbortSignal): Promise<string> {
+    if (this.explicitBotLogin) return this.explicitBotLogin;
+    return this.resolveAuthenticatedLogin(signal);
+  }
+
   async testAuth(signal?: AbortSignal): Promise<AuthTestResult> {
-    const login = await this.resolveBotSlug(signal);
+    const login = await this.resolveAuthenticatedLogin(signal);
+    const botSlug = this.explicitBotLogin ?? login;
     return {
       mode: this.mode,
       ok: true,
       login,
-      botSlug: login,
+      botSlug,
       detail: `Authenticated via gh CLI as @${login} (fallback mode: reviews are posted as COMMENT).`,
     };
   }
@@ -715,7 +720,7 @@ export class GhCliClient implements GitHubClient {
       if (owner) uniqueOwners.add(owner);
     }
 
-    const authedLogin = (await this.resolveBotSlug(signal)).toLowerCase();
+    const authedLogin = (await this.resolveAuthenticatedLogin(signal)).toLowerCase();
     for (const owner of uniqueOwners) {
       const repos = await this.listOwnerRepos(owner, authedLogin, signal);
       for (const r of repos) {

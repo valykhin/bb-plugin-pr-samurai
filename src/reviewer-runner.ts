@@ -599,7 +599,14 @@ export class ReviewRunner {
         prsChecked += 1;
 
         const prState = await this.store.getPrState(repo.owner, repo.repo, prSummary.number);
-        if (canSkipUnchangedPr(prSummary, prState, config.reviewOnOpen)) {
+        if (
+          canSkipUnchangedPr(prSummary, prState, {
+            reviewOnOpen: config.reviewOnOpen,
+            allowedAuthors: config.allowedAuthors,
+            botSlug,
+            authMode: github.mode,
+          })
+        ) {
           continue;
         }
 

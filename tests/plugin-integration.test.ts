@@ -395,6 +395,50 @@ describe("bb plugin integration", () => {
     // F-02: bare "@alice" mention on a Russian PR falls back to Russian!
     expect(capturedPrompt).toContain("natural Russian");
 
+    // F-02 hardening: --focus in Russian on an English PR switches review language to Russian
+    const enPr: PullRequestContext = {
+      ...pr,
+      number: 4,
+      title: "Update retry loop",
+      body: "Fixes retry backoff.",
+    };
+    const enClient = makeMockGitHubClient(enPr, [], { mode: "gh-cli", botSlug: "alice" });
+    const { bb: bb2, harness: harness2 } = createFakePluginHost({
+      pluginId: "pr-reviewer",
+      settings: { authMode: "gh-cli", owners: "alice", allowedAuthors: "alice", reviewLanguage: "auto" },
+      sdk: {
+        projects: { list: async () => [{ id: "proj_1", name: "Personal", kind: "personal" } as never] },
+        threads: {
+          spawn: async (args) => {
+            capturedPrompt = String((args as { prompt?: string }).prompt ?? "");
+            return makeThreadResponse({ id: "thr_gh_2" });
+          },
+          wait: async () => ({
+            matched: true,
+            target: { kind: "status", status: "idle" },
+            threadId: "thr_gh_2",
+            thread: makeThreadResponse({ id: "thr_gh_2", status: "idle" }),
+          }),
+          output: async () => ({
+            output: "```json\n" + JSON.stringify({ verdict: "can_merge", reply: "Ок", summary: "", inlineComments: [], coverage: [], followUpQuestions: [] }) + "\n```",
+          }),
+          archive: async () => ({ archivedThreadIds: ["thr_gh_2"] } as never),
+          stop: async () => ({ ok: true }),
+        },
+      },
+    });
+    await createPlugin({ createClient: () => enClient })(bb2);
+    const focusRes = await harness2.behavior.runCli([
+      "review",
+      "alice/tool#4",
+      "--dry-run",
+      "--focus",
+      "проверь гонки и ретраи",
+    ]);
+    expect(focusRes.exitCode).toBe(0);
+    expect(capturedPrompt).toContain("natural Russian");
+    await harness2.lifecycle.dispose();
+
     await harness.lifecycle.dispose();
   });
 
