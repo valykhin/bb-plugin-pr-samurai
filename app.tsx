@@ -87,11 +87,12 @@ function GitHubConnectionSection() {
     setActionError(null);
     setNotice(null);
     try {
-      const prepared = await rpc.call("prepareAppSetup", {
-        appName: appName.trim() || undefined,
-        org: org.trim() || undefined,
+      const payload: { origin: string; appName?: string; org?: string } = {
         origin: window.location.origin,
-      });
+      };
+      if (appName.trim()) payload.appName = appName.trim();
+      if (org.trim()) payload.org = org.trim();
+      const prepared = await rpc.call("prepareAppSetup", payload);
       submitManifestFormToGitHub(prepared.actionUrl, prepared.manifestJson);
       setNotice(
         "Opened GitHub in a new tab. Confirm app creation there — credentials will save here automatically.",

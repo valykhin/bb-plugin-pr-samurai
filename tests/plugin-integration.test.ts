@@ -234,6 +234,7 @@ describe("bb plugin integration", () => {
     expect(savedModel.modelConfig.model).toBe("claude-sonnet-4-6");
 
     // Verify 1-click browser setup RPC prepares manifest with exact plugin HTTP callback URL
+    // (omitting optional org/appName keys so strict JSON RPC validation always passes)
     const prepared = (await harness.behavior.callRpc("prepareAppSetup", {
       appName: "pr-samurai-demo",
       origin: "https://brainlab.getbb.app",
@@ -243,6 +244,13 @@ describe("bb plugin integration", () => {
       "https://brainlab.getbb.app/api/v1/plugins/pr-samurai/http/github-app/callback",
     );
     expect(JSON.parse(prepared.manifestJson).hook_attributes.active).toBe(false);
+
+    // Also verify origin-only payload (no appName, no org) passes strict JSON RPC validation
+    const minimalPrepared = (await harness.behavior.callRpc("prepareAppSetup", {
+      origin: "https://brainlab.getbb.app",
+    })) as { actionUrl: string; manifestJson: string };
+    expect(minimalPrepared.actionUrl).toContain("https://github.com/settings/apps/new?state=");
+    expect(JSON.parse(minimalPrepared.manifestJson).name).toBe("pr-samurai");
 
     // Reject forged/unknown CSRF state on /github-app/callback
     const badCb = await harness.behavior.fetchHttp("GET", "/github-app/callback?code=abc&state=forged");

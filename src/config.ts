@@ -114,9 +114,9 @@ export const SETTINGS_DESCRIPTORS = {
   },
   castframePath: {
     type: "string",
-    label: "Castframe rules version or path (optional)",
+    label: "Castframe version (optional)",
     description:
-      "Optional Castframe version fetched read-only from GitHub (e.g. v0.58.0, main, owner/repo@v0.58.0) or a local checkout path.",
+      "Optional Castframe review rules fetched read-only from GitHub (e.g. v0.58.0, main, or owner/repo@v0.58.0). Local checkout paths also work.",
     default: "",
   },
 } as const satisfies Record<string, PluginSettingDescriptor>;
