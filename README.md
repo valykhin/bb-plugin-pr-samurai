@@ -128,7 +128,7 @@ Open **bb → Settings → Installed plugins → PR Samurai → 1. GitHub Connec
 
 ### Option B — Manual setup (5 steps)
 
-1. **Create the App:** open **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**. Name it (e.g. `pr-samurai` or `my-pr-samurai`), set any Homepage URL, and optionally upload [`assets/avatar.png`](assets/avatar.png) as the app avatar.
+1. **Create the App:** open **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**. Name it (e.g. `pr-samurai` or `my-pr-samurai`), set any Homepage URL, and optionally upload [`assets/avatar.png`](assets/avatar.png) with **Badge background color** `#111315`.
 2. **Disable Webhooks:** uncheck **Webhook → Active** (PR Samurai polls from bb locally).
 3. **Grant minimal Repository permissions:**
    - **Pull requests:** `Read and write`
