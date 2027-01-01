@@ -1,0 +1,199 @@
+import { generateKeyPairSync } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { buildDiffLineMap } from "../src/diff-hunks.ts";
+import { GitHubAppTokenManager } from "../src/github-auth.ts";
+import {
+  GhCliClient,
+  GitHubAppClient,
+  filterRepositories,
+  parsePullRequestRef,
+} from "../src/github-client.ts";
+import {
+  formatReviewForGitHub,
+  parseReviewerOutput,
+  resolveGitHubReviewEvent,
+} from "../src/review-parser.ts";
+
+const { privateKey } = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: "spki", format: "pem" },
+  privateKeyEncoding: { type: "pkcs8", format: "pem" },
+});
+
+describe("GitHub client adapters & review parser", () => {
+  it("parses PR URLs and owner/repo#number shorthands", () => {
+    expect(parsePullRequestRef("https://github.com/octocat/hello-world/pull/42/files")).toEqual({
+      owner: "octocat",
+      repo: "hello-world",
+      number: 42,
+    });
+    expect(parsePullRequestRef("octocat/hello-world#7")).toEqual({
+      owner: "octocat",
+      repo: "hello-world",
+      number: 7,
+    });
+    expect(() => parsePullRequestRef("not-a-pr")).toThrow(/Invalid pull request reference/);
+  });
+
+  it("filters repositories by owners, includeRepos, and ignoreRepos", () => {
+    const repos = [
+      { owner: "acme", repo: "api", fullName: "acme/api", isPrivate: false, defaultBranch: "main" },
+      { owner: "acme", repo: "web", fullName: "acme/web", isPrivate: true, defaultBranch: "main" },
+      { owner: "other", repo: "lib", fullName: "other/lib", isPrivate: false, defaultBranch: "main" },
+    ];
+    expect(filterRepositories(repos, ["acme"], [], ["acme/web"]).map((r) => r.fullName)).toEqual([
+      "acme/api",
+    ]);
+    expect(filterRepositories(repos, ["acme"], ["other/lib"], []).map((r) => r.fullName)).toEqual([
+      "other/lib",
+    ]);
+  });
+
+  it("maps verdicts to APPROVE/REQUEST_CHANGES for GitHub App and COMMENT for gh CLI", () => {
+    expect(resolveGitHubReviewEvent("can_merge", "github-app")).toBe("APPROVE");
+    expect(resolveGitHubReviewEvent("needs_changes", "github-app")).toBe("REQUEST_CHANGES");
+    expect(resolveGitHubReviewEvent("blocked", "github-app")).toBe("REQUEST_CHANGES");
+    expect(resolveGitHubReviewEvent("can_merge", "gh-cli")).toBe("COMMENT");
+    expect(resolveGitHubReviewEvent("blocked", "gh-cli")).toBe("COMMENT");
+  });
+
+  it("relocates inline comments into review body when GitHub App API returns 422", async () => {
+    const submittedBodies: Array<Record<string, unknown>> = [];
+    const fetchMock = async (input: string | URL, init?: RequestInit): Promise<Response> => {
+      const url = String(input);
+      if (url.endsWith("/repos/acme/demo/installation")) {
+        return new Response(JSON.stringify({ id: 77 }), { status: 200 });
+      }
+      if (url.endsWith("/app/installations/77/access_tokens")) {
+        return new Response(
+          JSON.stringify({ token: "ghs_tok", expires_at: new Date(Date.now() + 3600_000).toISOString() }),
+          { status: 201 },
+        );
+      }
+      if (url.endsWith("/repos/acme/demo/pulls/5/reviews")) {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        submittedBodies.push(parsed);
+        if (Array.isArray(parsed.comments) && parsed.comments.length > 0) {
+          return new Response(JSON.stringify({ message: "Unprocessable Entity" }), { status: 422 });
+        }
+        return new Response(
+          JSON.stringify({ id: 901, html_url: "https://github.com/acme/demo/pull/5#pullrequestreview-901" }),
+          { status: 200 },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const tm = new GitHubAppTokenManager(
+      { appId: "100", privateKeyPem: privateKey },
+      { fetchImpl: fetchMock },
+    );
+    const client = new GitHubAppClient(tm, "my-bot", undefined, { fetchImpl: fetchMock });
+
+    const res = await client.submitPullRequestReview("acme", "demo", 5, {
+      commitId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      event: "REQUEST_CHANGES",
+      body: "Summary body",
+      comments: [{ path: "src/a.ts", line: 9, side: "RIGHT", body: "Null check missing" }],
+    });
+
+    expect(submittedBodies).toHaveLength(2);
+    expect(res.event).toBe("REQUEST_CHANGES");
+    expect(res.inlinePosted).toBe(0);
+    expect(res.inlineMovedToBody).toBe(1);
+    expect(String(submittedBodies[1]!.body)).toContain("src/a.ts:9");
+  });
+
+  it("forces COMMENT event in GhCliClient even when payload requests APPROVE", async () => {
+    const capturedInputs: string[] = [];
+    const client = new GhCliClient("local-user", async (_args, opts) => {
+      if (opts?.stdin) capturedInputs.push(opts.stdin);
+      return {
+        exitCode: 0,
+        stdout: JSON.stringify({ id: 55, html_url: "https://github.com/acme/demo/pull/1#review-55" }),
+        stderr: "",
+      };
+    });
+
+    const res = await client.submitPullRequestReview("acme", "demo", 1, {
+      commitId: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      event: "APPROVE",
+      body: "Looks good",
+      comments: [],
+    });
+
+    expect(res.event).toBe("COMMENT");
+    expect(JSON.parse(capturedInputs[0]!).event).toBe("COMMENT");
+  });
+
+  it("parses fenced JSON review output, falls back on plain text, and includes exact 40-char HEAD SHA", () => {
+    const raw = [
+      "Thinking complete.",
+      "```json",
+      JSON.stringify({
+        verdict: "needs_changes",
+        reply: "Спасибо за фикс, почти готово!",
+        summary: "Осталась одна проверка на null.",
+        inlineComments: [
+          {
+            path: "src/a.ts",
+            line: 2,
+            side: "RIGHT",
+            severity: "limited",
+            body: "Проверить пустую строку.",
+          },
+          {
+            path: "src/a.ts",
+            line: 99,
+            side: "RIGHT",
+            severity: "cosmetic",
+            body: "Вне ханка.",
+          },
+        ],
+        coverage: ["Проверен diff src/a.ts"],
+        followUpQuestions: ["Нужно ли логировать этот кейс?"],
+      }),
+      "```",
+    ].join("\n");
+
+    const parsed = parseReviewerOutput(raw);
+    expect(parsed.rawFallback).toBe(false);
+    expect(parsed.verdict).toBe("needs_changes");
+
+    const sha = "1234567890abcdef1234567890abcdef12345678";
+    const diffMap = buildDiffLineMap([
+      {
+        filename: "src/a.ts",
+        status: "modified",
+        additions: 2,
+        deletions: 0,
+        changes: 2,
+        patch: "@@ -1,1 +1,3 @@\n line1\n+line2\n+line3",
+      },
+    ]);
+
+    const formatted = formatReviewForGitHub({
+      parsed,
+      diffLineMap: diffMap,
+      headSha: sha,
+      authMode: "github-app",
+      language: "ru",
+      rulesUsed: ["repo:AGENTS.md"],
+      truncatedFiles: [],
+      binaryOrPatchlessFiles: [],
+    });
+
+    expect(formatted.event).toBe("REQUEST_CHANGES");
+    expect(formatted.comments).toHaveLength(1);
+    expect(formatted.relocatedInlineCount).toBe(1);
+    expect(formatted.body).toContain(sha);
+    expect(formatted.body).toContain("src/a.ts:99");
+    expect(formatted.body).toContain("repo:AGENTS.md");
+
+    // Plain prose fallback
+    const plain = parseReviewerOutput("Looks mostly clean, one minor note.");
+    expect(plain.rawFallback).toBe(true);
+    expect(plain.verdict).toBe("comment_only");
+    expect(plain.summary).toContain("Looks mostly clean");
+  });
+});

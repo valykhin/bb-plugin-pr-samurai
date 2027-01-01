@@ -1,0 +1,22 @@
+---
+name: pr-reviewer
+description: Run, test, or inspect the PR Reviewer bb plugin for conversational, read-only GitHub PR reviews with inline diff comments.
+---
+
+# PR Reviewer plugin
+
+Use `bb pr-reviewer` to run on-demand GitHub PR reviews, trigger a poll pass, verify GitHub App or `gh` CLI authentication, or check recent review runs.
+
+## Commands
+
+- `bb pr-reviewer test-auth [--json]` — verify GitHub App JWT/installations or `gh` CLI authentication without posting to GitHub.
+- `bb pr-reviewer status [--json]` — show auth mode, polling readiness, fail-closed `allowedAuthors` state, active concurrency, and recent runs.
+- `bb pr-reviewer poll [--dry-run] [--json]` — run one immediate polling pass across configured owners/repos. Still enforces `allowedAuthors` fail-closed policy.
+- `bb pr-reviewer review <PR_URL|owner/repo#number> [--dry-run] [--focus "<text>"] [--language auto|en|ru] [--json]` — run an isolated read-only review on a single pull request.
+
+## Operating constraints
+
+- **Strictly read-only**: reviews inspect the PR diff, metadata, conversation, and `AGENTS.md`/`CLAUDE.md` fetched via GitHub API at `headSha`. Untrusted PR code is never executed.
+- **Fail-closed polling**: scheduled polling and `poll` refuse to review PRs while `allowedAuthors` is empty so external commenters on public repositories cannot consume model quota.
+- **GitHub App vs `gh` CLI**: GitHub App mode publishes real `APPROVE`, `REQUEST_CHANGES`, and `COMMENT` statuses as `<app>[bot]`. `gh` CLI fallback publishes `COMMENT`.
+- **Safe defaults**: `pollingEnabled` defaults to `false`; configure credentials and `allowedAuthors` before enabling scheduled polling.
