@@ -213,6 +213,14 @@ export interface PrReviewState {
   inFlightStartedAt: string | null;
 }
 
+export interface ReviewTelemetry {
+  durationMs: number;
+  harness?: string | null;
+  model?: string | null;
+  reasoningLevel?: string | null;
+  contextTokens?: number | null;
+}
+
 export interface ReviewRunRecord {
   id: string;
   repo: string;

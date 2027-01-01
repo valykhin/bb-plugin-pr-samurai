@@ -224,6 +224,7 @@ export function buildReviewPrompt(options: {
     "- `reply`: address the requester by `@handle`, open with a concise Bushido comparison assessing the PR's craft/readiness (no parenthetical term explanations), and directly answer their trigger request.",
     "- `fiveAxisSummary`: on initial reviews, include all 5 axes in order (Architecture & boundaries, Code reuse, KISS / Anti-overengineering, Best practices, Modern native primitives) in the target review language; on follow-up rounds, leave `[]` unless explicitly requested.",
     "- Put every line-specific defect in `inlineComments` with exact `severity` (`blocking` | `limited` | `cosmetic` | `question`), `path`, and `R<n>`/`L<n>` line number; put cross-file or non-line findings in `generalFindings` so the rendered review report has a complete structured table of findings by criticality.",
+    "- Structure each finding `body` clearly for GitHub readability: concise title/issue on the first line, then `**Где:**` / `**Where:**`, optional short diff quote in a fenced code block, `**Сценарий:**` / `**Scenario:**` (concrete failure steps), and `**Что изменить:**` / `**Fix:**`.",
     "- `inlineComments[].path` MUST match one of the file paths in the diff exactly; omit `startLine` for single-line comments (if present, `startLine < line` in the same hunk).",
     "- Keep findings focused, concrete, and high-signal (zero duplicate entries and zero style nitpicks).",
   );
@@ -251,6 +252,9 @@ function clipBlockToUtf8Bytes(block: string, maxBytes: number): string {
 
 const LOW_PRIORITY_DIFF_RE =
   /(^|\/)(assets|dist|build|vendor)\/|\.(svg|html?|lock|map|min\.(js|css))$/i;
+const SKIP_LARGE_STATIC_RE =
+  /\.(svg|lock|map|min\.(js|css))$|(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock|cargo\.lock|poetry\.lock)$/i;
+const STATIC_ASSET_INLINE_CAP_BYTES = 12_000;
 const LOCKFILE_RE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock|cargo\.lock|poetry\.lock)$/i;
 const TEST_FILE_RE = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[^.]+$/i;
 const DOC_FILE_RE = /\.(md|mdx|markdown|rst|adoc|txt)$/i;
@@ -295,6 +299,22 @@ function renderBoundedDiff(
     if (!file.patch) {
       binaryOrPatchlessFiles.push(file.filename);
       const stub = `${header}\n(no text patch provided by GitHub)\n`;
+      const stubBytes = Buffer.byteLength(stub, "utf8");
+      if (usedBytes + stubBytes <= maxDiffBytes) {
+        chunks.push(stub);
+        usedBytes += stubBytes;
+      }
+      continue;
+    }
+
+    const patchBytes = Buffer.byteLength(file.patch, "utf8");
+    const normPath = file.filename.replace(/\\/g, "/");
+    if (
+      (SKIP_LARGE_STATIC_RE.test(normPath) && patchBytes > STATIC_ASSET_INLINE_CAP_BYTES) ||
+      (/\.html?$/i.test(normPath) && patchBytes > STATIC_ASSET_INLINE_CAP_BYTES * 2)
+    ) {
+      truncatedFiles.push(file.filename);
+      const stub = `${header}\n(large static/generated asset omitted from diff budget: ${patchBytes} bytes)\n`;
       const stubBytes = Buffer.byteLength(stub, "utf8");
       if (usedBytes + stubBytes <= maxDiffBytes) {
         chunks.push(stub);

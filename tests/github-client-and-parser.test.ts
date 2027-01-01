@@ -541,10 +541,10 @@ describe("GitHub client adapters & review parser", () => {
     expect(formatted.body).toContain("| 1. Архитектура и границы | `ok` | Модули разделены чисто. |");
     expect(formatted.body).toContain("### Находки по критичности");
     // Ensure severity ordering in rendered findings table: blocking < limited < cosmetic < question
-    const idxBlocking = formatted.body.indexOf("**`blocking`** (критично)");
-    const idxLimited = formatted.body.indexOf("**`limited`** (важно)");
-    const idxCosmetic = formatted.body.indexOf("| `cosmetic` |");
-    const idxQuestion = formatted.body.indexOf("| `question` |");
+    const idxBlocking = formatted.body.indexOf("🔴 **`blocking`** (критично)");
+    const idxLimited = formatted.body.indexOf("🟠 **`limited`** (важно)");
+    const idxCosmetic = formatted.body.indexOf("🟡 `cosmetic` (мелочь)");
+    const idxQuestion = formatted.body.indexOf("🔵 `question` (вопрос)");
     expect(idxBlocking).toBeGreaterThan(-1);
     expect(idxBlocking).toBeLessThan(idxLimited);
     expect(idxLimited).toBeLessThan(idxCosmetic);
@@ -665,5 +665,38 @@ describe("GitHub client adapters & review parser", () => {
       state: "recommendations",
       takeaway: "Extract shared loop helper.",
     });
+  });
+
+  it("renders review telemetry details block with Harness, Model, Duration, and Context tokens", () => {
+    const parsed = parseReviewerOutput(
+      // Also test trailing comma tolerance
+      '{"verdict":"can_merge","reply":"@valykhin OK.","summary":"","inlineComments":[],"coverage":["Checked diff"],}',
+    );
+    expect(parsed.rawFallback).toBe(false);
+
+    const formatted = formatReviewForGitHub({
+      parsed,
+      diffLineMap: buildDiffLineMap([]),
+      headSha: "1234567890abcdef1234567890abcdef12345678",
+      authMode: "github-app",
+      language: "ru",
+      rulesUsed: [],
+      truncatedFiles: [],
+      binaryOrPatchlessFiles: [],
+      telemetry: {
+        durationMs: 534_000,
+        harness: "antigravity-plus",
+        model: "gemini-4-neon",
+        reasoningLevel: "high",
+        contextTokens: 347_461,
+      },
+    });
+
+    expect(formatted.body).toContain("<summary>⏱️ 8 мин 54 с · 347 тыс. токенов</summary>");
+    expect(formatted.body).toContain("| Harness | `antigravity-plus` |");
+    expect(formatted.body).toContain("| Модель | `gemini-4-neon` / `high` |");
+    expect(formatted.body).toContain("| Время | 8 мин 54 с |");
+    expect(formatted.body).toContain("| Контекст (токены) | 347 461 |");
+    expect(formatted.body).not.toContain("| Провайдер |");
   });
 });

@@ -11,6 +11,7 @@ import type {
   GitHubReviewEvent,
   ParsedReviewOutput,
   ResolvedReviewLanguage,
+  ReviewTelemetry,
   ReviewVerdict,
 } from "./types.ts";
 
@@ -324,14 +325,12 @@ export function parseReviewerOutput(rawOutput: string): ParsedReviewOutput {
   // Prefer the last valid JSON block matching our schema (models sometimes show draft blocks earlier).
   for (let i = candidates.length - 1; i >= 0; i--) {
     const candidate = candidates[i]!;
-    try {
-      const parsedJson: unknown = JSON.parse(candidate);
+    const parsedJson = tryParseJsonTolerant(candidate);
+    if (parsedJson !== undefined) {
       const checked = parseCandidateReviewObject(parsedJson);
       if (checked) {
         return checked;
       }
-    } catch {
-      // Try next candidate block.
     }
   }
 
@@ -388,6 +387,7 @@ export function formatReviewForGitHub(options: {
   truncatedFiles: readonly string[];
   binaryOrPatchlessFiles: readonly string[];
   filesPaginationTruncated?: boolean;
+  telemetry?: ReviewTelemetry;
 }): FormattedGitHubReview {
   const {
     parsed,
@@ -399,6 +399,7 @@ export function formatReviewForGitHub(options: {
     truncatedFiles,
     binaryOrPatchlessFiles,
     filesPaginationTruncated,
+    telemetry,
   } = options;
 
   const { validInline, fallbackToSummary } = partitionInlineComments(
@@ -495,6 +496,21 @@ export function formatReviewForGitHub(options: {
     }
   }
 
+  if (parsed.generalFindings.length > 0) {
+    lines.push("", `### ${ru ? "Подробности общих находок" : "General Finding Details"}`);
+    const sortedGeneral = [...parsed.generalFindings].sort(
+      (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity],
+    );
+    for (const g of sortedGeneral) {
+      lines.push(
+        "",
+        `#### ${formatSeverityHeading(g.severity, ru)} — \`${g.area}\``,
+        "",
+        g.body,
+      );
+    }
+  }
+
   if (parsed.summary) {
     lines.push("", `### ${ru ? "Общие замечания" : "Summary"}`, "", parsed.summary);
   }
@@ -503,10 +519,16 @@ export function formatReviewForGitHub(options: {
     lines.push(
       "",
       `### ${ru ? "Подробности замечаний вне diff hunk" : "Details for notes outside diff hunks"}`,
-      "",
     );
     for (const item of fallbackToSummary) {
-      lines.push(formatFallbackLine(item));
+      lines.push(
+        "",
+        `#### ${formatSeverityHeading(item.severity, ru)} — \`${item.path}:${item.line}\``,
+        "",
+        `- **${ru ? "Где" : "Where"}:** \`${item.path}:${item.line}\` (${item.side}, ${item.reason})`,
+        "",
+        item.body,
+      );
     }
   }
 
@@ -555,8 +577,8 @@ export function formatReviewForGitHub(options: {
   }
 
   const coverageSummaryLabel = ru
-    ? `Покрытие (Coverage)${validInline.length > 0 ? ` · inline: ${validInline.length}` : ""}${truncatedFiles.length > 0 ? ` · усечено файлов: ${truncatedFiles.length}` : ""}`
-    : `Coverage${validInline.length > 0 ? ` · inline: ${validInline.length}` : ""}${truncatedFiles.length > 0 ? ` · truncated files: ${truncatedFiles.length}` : ""}`;
+    ? `Покрытие (Coverage)${validInline.length > 0 ? ` · inline: ${validInline.length}` : ""}${truncatedFiles.length > 0 ? ` · не влезло в лимит диффа: ${truncatedFiles.length}` : ""}`
+    : `Coverage${validInline.length > 0 ? ` · inline: ${validInline.length}` : ""}${truncatedFiles.length > 0 ? ` · omitted by diff cap: ${truncatedFiles.length}` : ""}`;
 
   lines.push("", "<details>", `<summary>${coverageSummaryLabel}</summary>`, "");
   if (coverageItems.length > 0) {
@@ -571,6 +593,10 @@ export function formatReviewForGitHub(options: {
     );
   }
   lines.push("", "</details>");
+
+  if (telemetry) {
+    lines.push("", ...renderTelemetryDetails(telemetry, ru));
+  }
 
   lines.push("", `<!-- ${PLUGIN_IDENTITY.markerPrefix}:sha=${headSha}:verdict=${parsed.verdict} -->`);
 
@@ -674,19 +700,110 @@ function formatSeverityCounts(counts: Record<FindingSeverity, number>, ru: boole
 function formatSeverityLabel(severity: FindingSeverity, ru: boolean): string {
   switch (severity) {
     case "blocking":
-      return ru ? "**`blocking`** (критично)" : "**`blocking`**";
+      return ru ? "🔴 **`blocking`** (критично)" : "🔴 **`blocking`**";
     case "limited":
-      return ru ? "**`limited`** (важно)" : "**`limited`**";
+      return ru ? "🟠 **`limited`** (важно)" : "🟠 **`limited`**";
     case "cosmetic":
-      return "`cosmetic`";
+      return ru ? "🟡 `cosmetic` (мелочь)" : "🟡 `cosmetic`";
     case "question":
-      return "`question`";
+      return ru ? "🔵 `question` (вопрос)" : "🔵 `question`";
+  }
+}
+
+function formatSeverityHeading(severity: FindingSeverity, ru: boolean): string {
+  switch (severity) {
+    case "blocking":
+      return ru ? "🔴 Критично" : "🔴 Blocking";
+    case "limited":
+      return ru ? "🟠 Важно" : "🟠 Limited";
+    case "cosmetic":
+      return ru ? "🟡 Мелочь" : "🟡 Cosmetic";
+    case "question":
+      return ru ? "🔵 Вопрос" : "🔵 Question";
   }
 }
 
 function summarizeForTable(body: string): string {
-  const oneLine = body.replace(/\r?\n+/g, " ").replace(/\s+/g, " ").trim();
-  return oneLine.length > 220 ? `${oneLine.slice(0, 217)}...` : oneLine;
+  // Strip fenced code blocks and pick the clean leading headline so table cells never break Markdown.
+  const withoutCodeBlocks = body.replace(/```[\s\S]*?```/g, " ").trim();
+  const firstLine =
+    withoutCodeBlocks
+      .split(/\r?\n+/)
+      .map((l) => l.replace(/^#+\s*/, "").replace(/^[-*•]\s*/, "").trim())
+      .find(Boolean) ?? "";
+  const cleaned = firstLine.replace(/\s+/g, " ").replace(/`/g, "").replace(/\*\*/g, "").trim();
+  return cleaned.length > 160 ? `${cleaned.slice(0, 157)}...` : cleaned;
+}
+
+function tryParseJsonTolerant(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    // Strip trailing commas before closing } or ] (common minor LLM JSON mistake).
+    const stripped = raw.replace(/,\s*([}\]])/g, "$1");
+    try {
+      return JSON.parse(stripped);
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+function formatDuration(durationMs: number, ru: boolean): string {
+  const totalSec = Math.max(1, Math.round(durationMs / 1000));
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  if (min === 0) return ru ? `${sec} с` : `${sec}s`;
+  return ru ? `${min} мин ${sec} с` : `${min}m ${sec}s`;
+}
+
+function formatTokensCompact(tokens: number, ru: boolean): string {
+  if (tokens >= 1000) {
+    const k = Math.round(tokens / 1000);
+    return ru ? `${k} тыс. токенов` : `${k}k tokens`;
+  }
+  return ru ? `${tokens} токенов` : `${tokens} tokens`;
+}
+
+function formatTokensExact(tokens: number, ru: boolean): string {
+  return Math.round(tokens)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ru ? " " : ",");
+}
+
+function renderTelemetryDetails(telemetry: ReviewTelemetry, ru: boolean): string[] {
+  const durationLabel = formatDuration(telemetry.durationMs, ru);
+  const tokensCompact =
+    typeof telemetry.contextTokens === "number" && telemetry.contextTokens > 0
+      ? ` · ${formatTokensCompact(telemetry.contextTokens, ru)}`
+      : "";
+
+  const modelParts: string[] = [];
+  if (telemetry.model) modelParts.push(`\`${telemetry.model}\``);
+  if (telemetry.reasoningLevel) modelParts.push(`\`${telemetry.reasoningLevel}\``);
+  const modelValue = modelParts.join(" / ");
+
+  const rows: string[] = [
+    "<details>",
+    `<summary>⏱️ ${durationLabel}${tokensCompact}</summary>`,
+    "",
+    ru ? "| Расход на это ревью | |" : "| Review usage | |",
+    "|---|---|",
+  ];
+  if (telemetry.harness) {
+    rows.push(`| Harness | \`${escapeTableCell(telemetry.harness)}\` |`);
+  }
+  if (modelValue) {
+    rows.push(`| ${ru ? "Модель" : "Model"} | ${modelValue} |`);
+  }
+  rows.push(`| ${ru ? "Время" : "Duration"} | ${durationLabel} |`);
+  if (typeof telemetry.contextTokens === "number" && telemetry.contextTokens > 0) {
+    rows.push(
+      `| ${ru ? "Контекст (токены)" : "Context (tokens)"} | ${formatTokensExact(telemetry.contextTokens, ru)} |`,
+    );
+  }
+  rows.push("", "</details>");
+  return rows;
 }
 
 function escapeTableCell(value: string): string {

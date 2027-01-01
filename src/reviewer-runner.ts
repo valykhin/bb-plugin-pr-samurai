@@ -13,6 +13,7 @@ import type {
   GitHubReviewEvent,
   PollSummary,
   PullRequestContext,
+  ReviewTelemetry,
   ReviewVerdict,
 } from "./types.ts";
 
@@ -286,6 +287,7 @@ export class ReviewRunner {
         ...(config.reasoningLevel ? { reasoningLevel: config.reasoningLevel } : {}),
       };
 
+      const reviewStartedMs = Date.now();
       const worker = await this.bb.sdk.threads.spawn(spawnArgs);
       threadId = worker.id;
       // Register settlement slot synchronously BEFORE the next `await` so fast failures
@@ -318,6 +320,13 @@ export class ReviewRunner {
         config.reviewTimeoutSeconds * 1000,
         options.signal,
       );
+      const telemetry = await this.collectReviewTelemetry({
+        threadId: worker.id,
+        worker,
+        config,
+        durationMs: Math.max(1, Date.now() - reviewStartedMs),
+        signal: options.signal,
+      });
 
       const parsed = parseReviewerOutput(rawOutput);
       const diffLineMap = buildDiffLineMap(pr.files);
@@ -331,6 +340,7 @@ export class ReviewRunner {
         truncatedFiles: built.truncatedFiles,
         binaryOrPatchlessFiles: built.binaryOrPatchlessFiles,
         filesPaginationTruncated: pr.filesPaginationTruncated,
+        telemetry,
       });
 
       finalVerdict = parsed.verdict;
@@ -479,6 +489,77 @@ export class ReviewRunner {
       throw new Error(`Reviewer thread ${threadId} finished without assistant output.`);
     }
     return outputRes.output;
+  }
+
+  private async collectReviewTelemetry(options: {
+    threadId: string;
+    worker: { providerId?: string; model?: string; reasoningLevel?: string };
+    config: ResolvedConfig;
+    durationMs: number;
+    signal?: AbortSignal;
+  }): Promise<ReviewTelemetry> {
+    let harness: string | null = options.worker.providerId ?? options.config.providerId ?? null;
+    let model: string | null = options.worker.model ?? options.config.model ?? null;
+    let reasoningLevel: string | null =
+      options.worker.reasoningLevel ?? options.config.reasoningLevel ?? null;
+    let contextTokens: number | null = null;
+
+    try {
+      const threadGet = this.bb.sdk.threads.get;
+      if (typeof threadGet === "function") {
+        const info = (await threadGet({
+          threadId: options.threadId,
+          signal: options.signal,
+        })) as {
+          providerId?: string | null;
+          model?: string | null;
+          reasoningLevel?: string | null;
+          execution?: {
+            providerId?: string | null;
+            model?: string | null;
+            reasoningLevel?: string | null;
+          } | null;
+        };
+        harness = info.providerId ?? info.execution?.providerId ?? harness;
+        model = info.model ?? info.execution?.model ?? model;
+        reasoningLevel = info.reasoningLevel ?? info.execution?.reasoningLevel ?? reasoningLevel;
+      }
+    } catch {
+      // Best-effort metadata read; never fail the review if unavailable.
+    }
+
+    try {
+      const headStateFn = this.bb.sdk.threads.experimental_headState;
+      if (typeof headStateFn === "function") {
+        const head = await headStateFn({
+          threadId: options.threadId,
+          signal: options.signal,
+        });
+        const usage = head?.contextWindowUsage;
+        if (usage) {
+          if (
+            typeof usage.usedTokens === "number" &&
+            Number.isFinite(usage.usedTokens) &&
+            usage.usedTokens > 0
+          ) {
+            contextTokens = usage.usedTokens;
+          }
+          if (usage.snapshot?.model) {
+            model = usage.snapshot.model;
+          }
+        }
+      }
+    } catch {
+      // Best-effort token usage read; never fail the review if unavailable.
+    }
+
+    return {
+      durationMs: options.durationMs,
+      harness,
+      model,
+      reasoningLevel,
+      contextTokens,
+    };
   }
 
   private async waitForThreadOutput(
