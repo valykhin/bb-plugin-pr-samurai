@@ -122,11 +122,21 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function matchesMentionHandle(text: string, handle: string): boolean {
+  const escaped = escapeRegExp(handle);
+  const mentionRe = new RegExp(
+    `(?:^|[^A-Za-z0-9_-])@${escaped}(?:\\[bot\\])?(?![A-Za-z0-9_-])`,
+    "i",
+  );
+  return mentionRe.test(text);
+}
+
 /**
  * Check whether a comment body matches any configured trigger pattern.
  *
  * Pattern forms:
  * - `@bot` -> matches `@<botSlug>` or `@<botSlug>[bot]` with mention boundaries (case-insensitive)
+ * - `@handle` / `@handle[bot]` -> matches that mention handle (with optional `[bot]`) using mention boundaries (case-insensitive)
  * - `/regex/flags` -> evaluated as a RegExp (invalid regexes are safely ignored)
  * - plain string -> case-insensitive substring match
  */
@@ -145,13 +155,7 @@ export function matchesTrigger(
     if (!pattern) continue;
 
     if (pattern.toLowerCase() === "@bot") {
-      if (!cleanSlug) continue;
-      const escaped = escapeRegExp(cleanSlug);
-      const mentionRe = new RegExp(
-        `(?:^|[^A-Za-z0-9_-])@${escaped}(?:\\[bot\\])?(?![A-Za-z0-9_-])`,
-        "i",
-      );
-      if (mentionRe.test(text)) {
+      if (cleanSlug && matchesMentionHandle(text, cleanSlug)) {
         return { matched: true, pattern: `@${cleanSlug}` };
       }
       continue;
@@ -160,12 +164,7 @@ export function matchesTrigger(
     const handleMatch = HANDLE_PATTERN_RE.exec(pattern);
     if (handleMatch) {
       const handle = handleMatch[1]!;
-      const escaped = escapeRegExp(handle);
-      const mentionRe = new RegExp(
-        `(?:^|[^A-Za-z0-9_-])@${escaped}(?:\\[bot\\])?(?![A-Za-z0-9_-])`,
-        "i",
-      );
-      if (mentionRe.test(text)) {
+      if (matchesMentionHandle(text, handle)) {
         return { matched: true, pattern: `@${handle}` };
       }
       continue;

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { resolveConfig, type RawPluginSettings } from "../src/config.ts";
 import { BUSHIDO_REVIEW_CODE, resolvePersonaPrompt } from "../src/persona.ts";
 import { buildReviewPrompt } from "../src/prompt-builder.ts";
 import { classifyDiffFiles, loadReviewRules } from "../src/rules-loader.ts";
@@ -148,7 +149,7 @@ describe("rules loader & prompt builder", () => {
       customPersonaPrompt: "",
       language: "ru",
     });
-    expect(ruSamurai).toContain("Сёгун");
+    expect(ruSamurai).toContain('as "Сёгун"');
     expect(ruSamurai).toContain("Gi");
 
     const enSamurai = resolvePersonaPrompt({
@@ -156,8 +157,8 @@ describe("rules loader & prompt builder", () => {
       customPersonaPrompt: "",
       language: "en",
     });
-    expect(enSamurai).toContain("Shogun");
-    expect(enSamurai).not.toContain("«Сёгун»");
+    expect(enSamurai).toContain('as "Shogun"');
+    expect(enSamurai).not.toContain("Сёгун");
 
     const sensei = resolvePersonaPrompt({
       preset: "calm-sensei",
@@ -174,6 +175,7 @@ describe("rules loader & prompt builder", () => {
     });
     expect(neutral).toContain("Neutral Engineer");
     expect(neutral).toContain("no samurai imagery");
+    expect(neutral).not.toContain("Shogun");
 
     const custom = resolvePersonaPrompt({
       preset: "custom",
@@ -182,6 +184,48 @@ describe("rules loader & prompt builder", () => {
     });
     expect(custom).toContain("Reply in three bullet points max.");
     expect(custom).toContain("Makoto");
+
+    // Blank custom prompt falls back cleanly to shogun-samurai
+    const blankCustom = resolvePersonaPrompt({
+      preset: "custom",
+      customPersonaPrompt: "   ",
+      language: "en",
+    });
+    expect(blankCustom).toContain("Shogun Samurai");
+    expect(blankCustom).toContain('as "Shogun"');
+
+    // resolveConfig defaults for blank triggerPatterns and unknown personaPreset
+    const rawDefaults = {
+      authMode: "github-app",
+      appId: "",
+      installationId: "",
+      privateKeyPath: "",
+      privateKeyPem: undefined,
+      botLogin: "",
+      pollingEnabled: false,
+      pollIntervalMinutes: 2,
+      owners: "",
+      includeRepos: "",
+      ignoreRepos: "",
+      allowedAuthors: "",
+      triggerPatterns: "   \n  ",
+      reviewOnOpen: false,
+      personaPreset: "unknown-preset" as unknown as RawPluginSettings["personaPreset"],
+      customPersonaPrompt: "",
+      reviewLanguage: "auto",
+      projectId: undefined,
+      providerId: "",
+      model: "",
+      reasoningLevel: "",
+      castframePath: "",
+      maxConcurrency: 2,
+      reviewTimeoutSeconds: 300,
+      maxDiffBytes: 120000,
+      autoArchiveThreads: true,
+    } satisfies RawPluginSettings;
+    const resolved = resolveConfig(rawDefaults);
+    expect(resolved.triggerPatterns).toEqual(["@pr-samurai", "@bot"]);
+    expect(resolved.personaPreset).toBe("shogun-samurai");
   });
 
   it("uses per-prompt random nonce delimiters so literal closing tags in PR content cannot break out (F-08)", () => {
