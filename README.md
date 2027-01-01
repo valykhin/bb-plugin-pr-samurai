@@ -32,7 +32,7 @@
 *(Illustrative PR conversation transcript showing inline hunk feedback, a follow-up fix commit, and final approval.)*
 
 > **@author** on PR `#42`:
-> `@pr-samurai проверь обработку кэша токена, пожалуйста.`
+> `@pr-samurai please check the token cache handling.`
 >
 > **@pr-samurai[bot]** — `REQUEST_CHANGES` · `HEAD: 19c52c080c47ac60b8a76597302ae84c88c1e7bf`
 >
@@ -40,22 +40,22 @@
 > > **[limited]** `testAuth()` reads `this.cachedLogin` on the reused client instance, so after `gh auth logout` or `gh auth switch` it still returns `OK` without querying `gh api user`. Pass `{ bypassCache: true }` and clear `this.cachedLogin` on failure.
 >
 > General comment:
-> > @author, основа крепкая, но, как свежевыкованной стали нужна доводка на камне, этому PR не хватает одной точной правки перед `main`.
+> > @author, strong foundation, yet like newly forged steel needing a final pass on the stone, this PR needs one targeted fix before `main`.
 > >
-> > **Вердикт:** `needs_changes` · **HEAD:** `19c52c080c47ac60b8a76597302ae84c88c1e7bf`
-> > **Находки:** `limited`: 1
+> > **Verdict:** `needs_changes` · **HEAD:** `19c52c080c47ac60b8a76597302ae84c88c1e7bf`
+> > **Findings:** `limited`: 1
 > >
-> > | Критичность | Место | Замечание |
+> > | Severity | Location | Finding |
 > > |---|---|---|
-> > | **`limited`** (важно) | `src/github-client.ts:665` (inline) | `testAuth()` читает закэшированный логин после разлогина — нужен `{ bypassCache: true }` |
+> > | **`limited`** | `src/github-client.ts:665` (inline) | `testAuth()` reads a stale cached login after logout — pass `{ bypassCache: true }` |
 > >
-> > **Оценка по 5 осям** *(на первом проходе)* + свёрнутое `<details>` **Покрытие (Coverage)**.
+> > **Five-Axis Summary** *(on initial pass)* + collapsible `<details>` **Coverage**.
 >
 > **@author** (after pushing fix commit `f6cec76`):
-> `@pr-samurai поправил с bypassCache и добавил тест — посмотри ещё раз.`
+> `@pr-samurai fixed with bypassCache and added a regression test — ready for another look.`
 >
 > **@pr-samurai[bot]** — `APPROVE` · `HEAD: f6cec76b3f771ae53d548c624fac6704421e2bc2`
-> > @author, достойная работа — как хорошо закалённый клинок, этот PR держит форму без шероховатостей. Прошлое замечание закрыто, ворота в `main` открыты (`can_merge`).
+> > @author, fine craft — like well-tempered steel, this PR holds its edge cleanly. The earlier finding is resolved; the gates to `main` are open (`can_merge`).
 
 ---
 
@@ -65,11 +65,11 @@ Every review — regardless of persona preset — follows five evidence-based vi
 
 | Virtue | Principle | Behavior in PR reviews |
 |---|---|---|
-| **Gi** *(Justice / Прямота)* | Evidence over taste | Every finding names an exact `file:line` and concrete failure scenario or violated rule — no undocumented style nitpicks. |
-| **Makoto** *(Veracity / Искренность)* | Honest coverage | Always reports what was checked and what was not inspected (truncated files, binary files, unexecuted tests). |
-| **Yu** *(Courage / Смелость)* | Firm verdicts | Never grants `APPROVE` out of politeness — issues `REQUEST_CHANGES` whenever a real defect blocks `main`. |
-| **Rei** *(Respect / Уважение)* | Judge code, not people | Engages directly in PR dialogue and concedes honestly when the author's counter-argument or trade-off is sound. |
-| **Meiyo** *(Honor / Честь ремесла)* | Signal over noise | Never pads reviews to look busy; focuses on real defects, risks, and missing tests. |
+| **Gi** *(Justice)* | Evidence over taste | Every finding names an exact `file:line` and concrete failure scenario or violated rule — no undocumented style nitpicks. |
+| **Makoto** *(Veracity)* | Honest coverage | Always reports what was checked and what was not inspected (truncated files, binary files, unexecuted tests). |
+| **Yu** *(Courage)* | Firm verdicts | Never grants `APPROVE` out of politeness — issues `REQUEST_CHANGES` whenever a real defect blocks `main`. |
+| **Rei** *(Respect)* | Judge code, not people | Engages directly in PR dialogue and concedes honestly when the author's counter-argument or trade-off is sound. |
+| **Meiyo** *(Honor)* | Signal over noise | Never pads reviews to look busy; focuses on real defects, risks, and missing tests. |
 
 ---
 
