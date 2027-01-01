@@ -2,43 +2,51 @@
   <rect x="0.5" y="0.5" width="959" height="219" rx="14" fill="#F6F3EC" stroke="#E3DDD0"/>
   <line x1="232" y1="36" x2="232" y2="184" stroke="#E3DDD0" stroke-width="1"/>
 
-  <!-- PR-Kabuto Emblem (faithful vector adaptation of Variant 1) -->
-  <g transform="translate(116, 114)">
-    <!-- Vermilion hanko sun rising behind dome -->
-    <circle cx="0" cy="-24" r="26" fill="#B82923"/>
+  <!-- PR-Kabuto Emblem (unmistakably front-facing samurai helm + brow-mounted PR merge-fork kuwagata) -->
+  <g transform="translate(116, 118)">
+    <!-- Vermilion hanko sun rising cleanly behind the dome -->
+    <circle cx="0" cy="-28" r="24" fill="#B82923"/>
 
-    <!-- Kabuto dome (hachi) + top knob -->
-    <ellipse cx="0" cy="-24" rx="7" ry="3.5" fill="#111315"/>
-    <path d="M-30 4 C-30 -16, -16 -25, 0 -25 C16 -25, 30 -16, 30 4 Z" fill="#111315"/>
-    <!-- Subtle dome ribs -->
-    <path d="M-14 -21 C-18 -11, -20 -3, -21 4 M14 -21 C18 -11, 20 -3, 21 4 M0 -25 V-2" stroke="#544F49" stroke-width="1.3" stroke-linecap="round"/>
+    <!-- Top crest knob (tehen) & armored kabuto dome (hachi) -->
+    <ellipse cx="0" cy="-27" rx="6.5" ry="3" fill="#111315"/>
+    <path d="M-30 0 C-30 -18, -17 -28, 0 -28 C17 -28, 30 -18, 30 0 Z" fill="#111315"/>
+    <path d="M-14 -24 C-18 -14, -20 -6, -21 0 M14 -24 C18 -14, 20 -6, 21 0" stroke="#6B655D" stroke-width="1.25" stroke-linecap="round"/>
 
-    <!-- Fukigaeshi (ear turnbacks) -->
-    <path d="M-31 2 L-47 -5 L-56 10 L-41 19 Z" fill="#111315" stroke="#544F49" stroke-width="1.2" stroke-linejoin="round"/>
-    <path d="M31 2 L47 -5 L56 10 L41 19 Z" fill="#111315" stroke="#544F49" stroke-width="1.2" stroke-linejoin="round"/>
+    <!-- Fukigaeshi (ear turnbacks flanking the front visor) -->
+    <path d="M-31 -1 L-48 -7 L-56 9 L-41 18 Z" fill="#111315" stroke="#6B655D" stroke-width="1.2" stroke-linejoin="round"/>
+    <path d="M31 -1 L48 -7 L56 9 L41 18 Z" fill="#111315" stroke="#6B655D" stroke-width="1.2" stroke-linejoin="round"/>
+    <path d="M-35 3 L-47 -2 L-51 7 M35 3 L47 -2 L51 7" stroke="#6B655D" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
 
-    <!-- Shikoro (swept layered neck-guard wings) -->
-    <path d="M-34 6 L-44 26 L-49 38 C-46 43, -40 46, -34 42 C-26 36, -16 34, -8 34 L-8 6 Z" fill="#111315"/>
-    <path d="M34 6 L44 26 L49 38 C46 43, 40 46, 34 42 C26 36, 16 34, 8 34 L8 6 Z" fill="#111315"/>
-    <!-- Armor plate accent lines -->
-    <path d="M-38 14 C-28 11, -18 10, -9 10 M38 14 C28 11, 18 10, 9 10" stroke="#544F49" stroke-width="1.4" stroke-linecap="round"/>
-    <path d="M-43 26 C-32 21, -20 20, -9 20 M43 26 C32 21, 20 20, 9 20" stroke="#544F49" stroke-width="1.4" stroke-linecap="round"/>
+    <!-- Shikoro (layered side neck-guard plates framing the face) -->
+    <path d="M-34 7 L-48 36 C-45 41, -39 43, -34 39 L-21 27 L-22 11 Z" fill="#111315"/>
+    <path d="M34 7 L48 36 C45 41, 39 43, 34 39 L21 27 L22 11 Z" fill="#111315"/>
+    <path d="M-38 17 L-24 15 M-43 27 L-26 23 M38 17 L24 15 M43 27 L26 23" stroke="#6B655D" stroke-width="1.35" stroke-linecap="round"/>
 
-    <!-- Washi keyline halo behind Y-fork kuwagata horns for razor-sharp separation -->
-    <path d="M0 44 V14 C0 4, -22 -2, -32 -20 C-38 -31, -43 -41, -55 -48 C-40 -48, -32 -40, -25 -32 C-22 -28, -22 -22, -19 -14 C-14 -3, -5 1, 0 5 C5 1, 14 -3, 19 -14 C22 -22, 22 -28, 25 -32 C32 -40, 40 -48, 55 -48 C43 -41, 38 -31, 32 -20 C22 -2, 0 4, 0 14" stroke="#F6F3EC" stroke-width="13" stroke-linecap="butt" stroke-linejoin="round"/>
+    <!-- Forward-projecting brow visor (mabizashi) -->
+    <path d="M-33 0 C-18 -4, 18 -4, 33 0 L28 10 C15 6, -15 6, -28 10 Z" fill="#111315" stroke="#F6F3EC" stroke-width="1.6" stroke-linejoin="round"/>
 
-    <!-- Kuwagata horns forming the PR merge-fork (filled obsidian silhouette) -->
-    <path d="M-5.5 44 V14 C-5.5 7, -14 3, -24 -4 C-37 -14, -42 -33, -56 -47 C-44 -48, -35 -43, -30 -35 C-28 -39, -25 -40, -22 -38 C-28 -25, -24 -12, -14 -4 C-8 0, -2 2, 0 6 C2 2, 8 0, 14 -4 C24 -12, 28 -25, 22 -38 C25 -40, 28 -39, 30 -35 C35 -43, 44 -48, 56 -47 C42 -33, 37 -14, 24 -4 C14 3, 5.5 7, 5.5 14 V44 Z" fill="#111315"/>
+    <!-- Unobstructed front face shadow under visor + vermilion focused gaze -->
+    <path d="M-22 11 C-11 7.5, 11 7.5, 22 11 L20 26 L10 36 L-10 36 L-20 26 Z" fill="#111315"/>
+    <!-- Focused samurai eye slits looking directly forward -->
+    <path d="M-16 14.5 L-5.5 16.5 L-13.5 18 Z" fill="#B82923"/>
+    <path d="M16 14.5 L5.5 16.5 L13.5 18 Z" fill="#B82923"/>
+    <!-- Menpo armored cheek & jaw mask plates with crisp washi separation -->
+    <path d="M-19 21 L-6 23.5 L0 21.5 L6 23.5 L19 21 L17 29 L9 36 L-9 36 L-17 29 Z" fill="#111315" stroke="#F6F3EC" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M-12 27.5 H12 M-8.5 31.5 H8.5" stroke="#6B655D" stroke-width="1.2" stroke-linecap="round"/>
 
-    <!-- Inner merge-fork channel line -->
-    <path d="M0 42 V13 C0 6, -10 1, -20 -8 C-29 -16, -34 -28, -42 -39" stroke="#544F49" stroke-width="1.3" stroke-linecap="round"/>
-    <path d="M0 13 C0 6, 10 1, 20 -8 C29 -16, 34 -28, 42 -39" stroke="#544F49" stroke-width="1.3" stroke-linecap="round"/>
+    <!-- Brow-mounted kuwagata horns forming the PR merge-fork (Y) -->
+    <path d="M-4.2 7 V-5 C-4.2 -11, -14 -16, -24 -24 C-36 -33, -41 -44, -52 -54 C-40 -54, -32 -48, -27 -41 C-25 -44, -22 -44, -20 -42 C-25 -31, -21 -21, -12 -14 C-6 -9, -1.8 -7.5, 0 -4 C1.8 -7.5, 6 -9, 12 -14 C21 -21, 25 -31, 20 -42 C22 -44, 25 -44, 27 -41 C32 -48, 40 -54, 52 -54 C41 -44, 36 -33, 24 -24 C14 -16, 4.2 -11, 4.2 -5 V7 Z" fill="#111315" stroke="#F6F3EC" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/>
+    <!-- Subtle inner PR merge-fork channel -->
+    <path d="M0 4.5 V-6 C0 -11.5, -9 -16, -19 -24 C-27 -31, -33 -39, -40 -47" stroke="#6B655D" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M0 -6 C0 -11.5, 9 -16, 19 -24 C27 -31, 33 -39, 40 -47" stroke="#6B655D" stroke-width="1.25" stroke-linecap="round"/>
+    <!-- Vermilion hanko crest stud at the Y-fork base on the brow -->
+    <circle cx="0" cy="3" r="2.2" fill="#B82923"/>
   </g>
 
   <!-- Title & positioning -->
   <text x="272" y="92" fill="#111315" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="44" font-weight="700" letter-spacing="-0.03em">PR Samurai</text>
-  <text x="274" y="126" fill="#544F49" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="400">Read-only GitHub PR reviewer for bb — no webhooks, fail-closed.</text>
+  <text x="274" y="126" fill="#544F49" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="400">Read-only GitHub PR reviewer for bb &#8212; no webhooks, fail-closed.</text>
 
   <line x1="274" y1="146" x2="880" y2="146" stroke="#E3DDD0" stroke-width="1"/>
-  <text x="274" y="172" fill="#B82923" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="600" letter-spacing="0.08em">GI  ·  MAKOTO  ·  YU  ·  REI  ·  MEIYO</text>
+  <text x="274" y="172" fill="#B82923" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="600" letter-spacing="0.08em">GI  &#183;  MAKOTO  &#183;  YU  &#183;  REI  &#183;  MEIYO</text>
 </svg>
