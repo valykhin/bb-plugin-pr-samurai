@@ -50,18 +50,46 @@ const earlierCommentStatusSchema = z.object({
   note: z.string().optional(),
 });
 
+const tolerantString = z
+  .union([z.string(), z.null(), z.undefined()])
+  .transform((v) => (typeof v === "string" ? v : ""));
+
+const tolerantStringArray = z
+  .union([
+    z.array(z.string()),
+    z.string().transform((s) =>
+      s
+        .split(/\r?\n+/)
+        .map((line) => line.replace(/^[-*•]\s*/, "").trim())
+        .filter(Boolean),
+    ),
+    z.null().transform(() => [] as string[]),
+    z.undefined().transform(() => [] as string[]),
+  ])
+  .default([]);
+
+function tolerantArray<T extends z.ZodTypeAny>(itemSchema: T) {
+  return z
+    .union([
+      z.array(itemSchema),
+      z.null().transform(() => [] as Array<z.infer<T>>),
+      z.undefined().transform(() => [] as Array<z.infer<T>>),
+    ])
+    .default([]);
+}
+
 const reviewerJsonSchema = z.object({
   verdict: z.enum(["can_merge", "needs_changes", "blocked", "comment_only"]),
-  reply: z.string().default(""),
-  summary: z.string().default(""),
-  fiveAxisSummary: z.array(fiveAxisEntrySchema).default([]),
-  generalFindings: z.array(generalFindingSchema).default([]),
-  inlineComments: z.array(inlineCommentSchema).default([]),
-  missingTests: z.array(z.string()).default([]),
-  recommendations: z.array(z.string()).default([]),
-  earlierComments: z.array(earlierCommentStatusSchema).default([]),
-  coverage: z.array(z.string()).default([]),
-  followUpQuestions: z.array(z.string()).default([]),
+  reply: tolerantString,
+  summary: tolerantString,
+  fiveAxisSummary: tolerantArray(fiveAxisEntrySchema),
+  generalFindings: tolerantArray(generalFindingSchema),
+  inlineComments: tolerantArray(inlineCommentSchema),
+  missingTests: tolerantStringArray,
+  recommendations: tolerantStringArray,
+  earlierComments: tolerantArray(earlierCommentStatusSchema),
+  coverage: tolerantStringArray,
+  followUpQuestions: tolerantStringArray,
 });
 
 const SEVERITY_ORDER: Record<FindingSeverity, number> = {

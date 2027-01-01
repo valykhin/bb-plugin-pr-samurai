@@ -557,4 +557,38 @@ describe("GitHub client adapters & review parser", () => {
     expect(formatted.body).toContain("<details>\n<summary>Покрытие (Coverage) · inline: 2</summary>");
     expect(formatted.body).toContain("</details>");
   });
+
+  it("tolerates string coverage / null optional arrays from models instead of falling back to raw JSON", () => {
+    const raw = [
+      "```json",
+      JSON.stringify({
+        verdict: "needs_changes",
+        reply: "@valykhin found one issue.",
+        summary: null,
+        fiveAxisSummary: [
+          { axis: "1. Architecture", state: "ok", takeaway: "Clean boundaries." },
+        ],
+        inlineComments: [
+          { path: "src/a.ts", line: 2, side: "RIGHT", severity: "limited", body: "Fix null check." },
+        ],
+        missingTests: "- Add regression test for empty input",
+        recommendations: null,
+        earlierComments: null,
+        coverage: "Checked src/a.ts.\n\nTests were not executed (read-only).",
+        followUpQuestions: null,
+      }),
+      "```",
+    ].join("\n");
+
+    const parsed = parseReviewerOutput(raw);
+    expect(parsed.rawFallback).toBe(false);
+    expect(parsed.verdict).toBe("needs_changes");
+    expect(parsed.inlineComments).toHaveLength(1);
+    expect(parsed.coverage).toEqual([
+      "Checked src/a.ts.",
+      "Tests were not executed (read-only).",
+    ]);
+    expect(parsed.missingTests).toEqual(["Add regression test for empty input"]);
+    expect(parsed.recommendations).toEqual([]);
+  });
 });

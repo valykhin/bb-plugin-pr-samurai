@@ -4,7 +4,7 @@ import {
   useRealtime,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ProviderModelItem,
   RpcAuthTestResult,
@@ -19,18 +19,28 @@ function usePanelState() {
   const [state, setState] = useState<SettingsPanelState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const seqRef = useRef(0);
 
   const reload = useCallback(async () => {
+    const reqId = ++seqRef.current;
     try {
       const next = await rpc.call("getSettingsPanelState", null);
+      if (reqId !== seqRef.current) return;
       setState(next);
       setError(null);
     } catch (err) {
+      if (reqId !== seqRef.current) return;
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (reqId === seqRef.current) setLoading(false);
     }
   }, [rpc]);
+
+  const applyState = useCallback((next: SettingsPanelState) => {
+    seqRef.current += 1;
+    setState(next);
+    setError(null);
+  }, []);
 
   useEffect(() => {
     void reload();
@@ -40,7 +50,7 @@ function usePanelState() {
     void reload();
   });
 
-  return { state, loading, error, reload, setState };
+  return { state, loading, error, reload, setState: applyState };
 }
 
 function submitManifestFormToGitHub(actionUrl: string, manifestJson: string): void {
@@ -347,7 +357,7 @@ function GitHubConnectionSection() {
 function ReviewerModelSection() {
   const rpc = useRpc<typeof rpcContract>();
   const { providers } = experimental_useProviders();
-  const { state, loading, setState } = usePanelState();
+  const { state, loading, error, setState } = usePanelState();
 
   const [providerId, setProviderId] = useState<string>("");
   const [model, setModel] = useState<string>("");
@@ -357,6 +367,7 @@ function ReviewerModelSection() {
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!state) return;
@@ -419,6 +430,7 @@ function ReviewerModelSection() {
   const handleSave = async () => {
     setSaving(true);
     setSavedMsg(null);
+    setSaveError(null);
     try {
       const next = await rpc.call("saveModelConfig", {
         providerId: providerId || null,
@@ -427,6 +439,8 @@ function ReviewerModelSection() {
       });
       setState(next);
       setSavedMsg("Saved reviewer model configuration.");
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err));
     } finally {
       setSaving(false);
     }
@@ -436,6 +450,14 @@ function ReviewerModelSection() {
     return (
       <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
         Loading model settings…
+      </div>
+    );
+  }
+
+  if (error && !state) {
+    return (
+      <div className="rounded-lg border border-destructive/40 bg-card p-4 text-sm text-destructive">
+        Failed to load reviewer model settings: {error}
       </div>
     );
   }
@@ -450,7 +472,9 @@ function ReviewerModelSection() {
             onChange={(e) => {
               setProviderId(e.target.value);
               setModel("");
+              setReasoningLevel("");
               setSavedMsg(null);
+              setSaveError(null);
             }}
             className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground"
           >
@@ -518,6 +542,9 @@ function ReviewerModelSection() {
                 {r.label}
               </option>
             ))}
+            {reasoningLevel && !reasoningOptions.some((r) => r.id === reasoningLevel) ? (
+              <option value={reasoningLevel}>{reasoningLevel}</option>
+            ) : null}
           </select>
         </label>
       </div>
@@ -538,6 +565,7 @@ function ReviewerModelSection() {
           {saving ? "Saving…" : "Save Model"}
         </button>
         {savedMsg ? <span className="text-xs text-muted-foreground">{savedMsg}</span> : null}
+        {saveError ? <span className="text-xs text-destructive">{saveError}</span> : null}
       </div>
     </div>
   );

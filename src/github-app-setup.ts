@@ -345,20 +345,13 @@ export class BrowserManifestSetupStore {
   }
 }
 
-function githubNewAppUrl(state: string, org: string | null): string {
-  return buildGitHubManifestActionUrl(state, org);
-}
-
-function constantTimeStateMatch(expected: string, actual: string): boolean {
-  return verifyCsrfState(expected, actual);
-}
-
 /**
  * Manages a single short-lived loopback HTTP server for the one-click GitHub App Manifest Flow.
  */
 export class GitHubAppSetupManager {
   private server: Server | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private closeTimer: ReturnType<typeof setTimeout> | null = null;
   private state: SetupSessionState = { status: "idle" };
   private converting = false;
 
@@ -371,12 +364,18 @@ export class GitHubAppSetupManager {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    if (this.closeTimer) {
+      clearTimeout(this.closeTimer);
+      this.closeTimer = null;
+    }
     const active = this.server;
     this.server = null;
     this.converting = false;
     if (active) {
       await new Promise<void>((resolve) => {
         active.close(() => resolve());
+        active.closeIdleConnections?.();
+        active.closeAllConnections?.();
       });
     }
     if (this.state.status === "waiting") {
@@ -389,7 +388,16 @@ export class GitHubAppSetupManager {
 
     const appName = sanitizeAppName(options.appName);
     const org = options.org?.trim().replace(/^@/, "") || null;
-    const explicitPublicUrl = options.publicUrl?.trim() ? new URL(options.publicUrl.trim()).origin : null;
+    let explicitPublicUrl: string | null = null;
+    if (options.publicUrl?.trim()) {
+      const parsed = new URL(options.publicUrl.trim());
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new Error(
+          `Invalid --public-url protocol: ${parsed.protocol} (expected http or https).`,
+        );
+      }
+      explicitPublicUrl = parsed.origin;
+    }
     const timeoutSec = clampInt(options.timeoutSeconds ?? DEFAULT_TIMEOUT_SEC, 30, 900, DEFAULT_TIMEOUT_SEC);
     const csrfState = randomBytes(16).toString("hex");
     const requestedPort = options.port ?? 0;
@@ -401,6 +409,7 @@ export class GitHubAppSetupManager {
 
     const server = createServer((req, res) => {
       void this.handleRequest(req, res, {
+        server,
         boundPort,
         appName,
         org,
@@ -411,6 +420,11 @@ export class GitHubAppSetupManager {
         apiBaseUrl: options.apiBaseUrl,
         fetchImpl: options.fetchImpl,
         onCompleted: options.onCompleted,
+      }).catch((err) => {
+        if (!res.headersSent && !res.writableEnded) {
+          const msg = err instanceof Error ? err.message : String(err);
+          sendHtml(res, 500, renderErrorPageHtml(msg));
+        }
       });
     });
 
@@ -459,6 +473,7 @@ export class GitHubAppSetupManager {
     req: IncomingMessage,
     res: ServerResponse,
     ctx: {
+      server: Server;
       boundPort: number;
       appName: string;
       org: string | null;
@@ -471,7 +486,13 @@ export class GitHubAppSetupManager {
       onCompleted?: (result: SetupCompletedResult) => Promise<void>;
     },
   ): Promise<void> {
-    const reqUrl = new URL(req.url ?? "/", `http://127.0.0.1:${ctx.boundPort}`);
+    let reqUrl: URL;
+    try {
+      reqUrl = new URL(req.url ?? "/", `http://127.0.0.1:${ctx.boundPort}`);
+    } catch {
+      sendHtml(res, 400, renderErrorPageHtml("Malformed request URL."));
+      return;
+    }
 
     if (req.method === "GET" && reqUrl.pathname === "/") {
       const origin = resolveRequestOrigin(req, ctx.boundPort, ctx.explicitPublicUrl);
@@ -479,7 +500,7 @@ export class GitHubAppSetupManager {
         appName: ctx.appName,
         redirectUrl: `${origin}/callback`,
       });
-      const actionUrl = githubNewAppUrl(ctx.csrfState, ctx.org);
+      const actionUrl = buildGitHubManifestActionUrl(ctx.csrfState, ctx.org);
       sendHtml(res, 200, renderStartPageHtml({ appName: manifest.name, org: ctx.org, actionUrl, manifest }));
       return;
     }
@@ -488,7 +509,7 @@ export class GitHubAppSetupManager {
       const returnedState = reqUrl.searchParams.get("state") ?? "";
       const code = reqUrl.searchParams.get("code") ?? "";
 
-      if (!returnedState || !constantTimeStateMatch(ctx.csrfState, returnedState)) {
+      if (!returnedState || !verifyCsrfState(ctx.csrfState, returnedState)) {
         sendHtml(
           res,
           400,
@@ -543,10 +564,7 @@ export class GitHubAppSetupManager {
         sendHtml(res, 200, renderSuccessPageHtml(result));
 
         // Allow the browser response to flush before tearing down the one-shot server.
-        const closeTimer = setTimeout(() => {
-          void this.stop();
-        }, 1500);
-        closeTimer.unref?.();
+        this.scheduleClose(ctx.server);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         this.state = {
@@ -555,10 +573,7 @@ export class GitHubAppSetupManager {
           failedAt: new Date().toISOString(),
         };
         sendHtml(res, 500, renderErrorPageHtml(message));
-        const closeTimer = setTimeout(() => {
-          void this.stop();
-        }, 1500);
-        closeTimer.unref?.();
+        this.scheduleClose(ctx.server);
       }
       return;
     }
@@ -566,6 +581,19 @@ export class GitHubAppSetupManager {
     res.statusCode = 404;
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
     res.end("Not Found");
+  }
+
+  private scheduleClose(ownerServer: Server): void {
+    if (this.closeTimer) {
+      clearTimeout(this.closeTimer);
+    }
+    this.closeTimer = setTimeout(() => {
+      this.closeTimer = null;
+      if (this.server === ownerServer) {
+        void this.stop();
+      }
+    }, 1500);
+    this.closeTimer.unref?.();
   }
 }
 

@@ -156,4 +156,46 @@ describe("GitHub App Manifest Flow setup", () => {
     expect(convertedCallbacks).toHaveLength(1);
     expect(readFileSync(keyPath, "utf8").trim()).toBe(privateKey.trim());
   });
+
+  it("rejects non-http(s) publicUrl synchronously in start() and cancels pending closeTimer on rapid restart", async () => {
+    const manager = new GitHubAppSetupManager();
+    activeManagers.push(manager);
+
+    await expect(
+      manager.start({ appName: "test", port: 0, publicUrl: "ftp://example.com" }),
+    ).rejects.toThrow(/Invalid --public-url protocol/);
+    await expect(
+      manager.start({ appName: "test", port: 0, publicUrl: "javascript:alert(1)" }),
+    ).rejects.toThrow(/Invalid --public-url protocol/);
+
+    const dir = mkdtempSync(join(tmpdir(), "bb-pr-samurai-restart-"));
+    tempDirs.push(dir);
+    const keyPath = join(dir, "app.pem");
+
+    const first = await manager.start({
+      appName: "test-1",
+      port: 0,
+      keyPath,
+      saveSettings: false,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ id: 11, slug: "test-1", name: "Test 1", pem: privateKey }),
+          { status: 201 },
+        ),
+    });
+    const html1 = await (await fetch(first.localUrl)).text();
+    const state1 = /state=([0-9a-f]{32})/.exec(html1)![1]!;
+    const cbRes = await fetch(`${first.localUrl}/callback?code=abc&state=${state1}`);
+    expect(cbRes.status).toBe(200);
+
+    // Immediately start a second session before the 1.5s closeTimer fires.
+    const second = await manager.start({ appName: "test-2", port: 0 });
+    expect(second.status).toBe("waiting");
+    const stopStart = Date.now();
+    const res2 = await fetch(second.localUrl);
+    expect(res2.status).toBe(200);
+    await manager.stop();
+    // stop() closes keep-alive sockets immediately without waiting for keepAliveTimeout.
+    expect(Date.now() - stopStart).toBeLessThan(1000);
+  });
 });
