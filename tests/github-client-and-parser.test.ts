@@ -634,4 +634,36 @@ describe("GitHub client adapters & review parser", () => {
     ]);
     expect(parsed.coverage).toEqual(["Checked app.tsx and src/github-app-setup.ts."]);
   });
+
+  it("normalizes object-keyed fiveAxisSummary ({ architecture: '...', codeReuse: '...' }) without dropping APPROVE verdict", () => {
+    const raw = JSON.stringify({
+      verdict: "can_merge",
+      reply: "@valykhin Как хорошо закалённый клинок, этот PR держит форму.",
+      summary: "Clean PR.",
+      inlineComments: [],
+      fiveAxisSummary: {
+        architecture: "Clean module boundaries.",
+        codeReuse: { status: "recommendations", summary: "Extract shared loop helper." },
+        antiOverengineering: "Right-sized KISS implementation.",
+        bestPractices: "Fail-closed defaults.",
+        modernNativePrimitives: "Uses AbortSignal.timeout and node:crypto.",
+      },
+      coverage: "Checked src/.",
+    });
+
+    const parsed = parseReviewerOutput(raw);
+    expect(parsed.rawFallback).toBe(false);
+    expect(parsed.verdict).toBe("can_merge");
+    expect(parsed.fiveAxisSummary).toHaveLength(5);
+    expect(parsed.fiveAxisSummary[0]).toEqual({
+      axis: "1. Architecture & boundaries",
+      state: "ok",
+      takeaway: "Clean module boundaries.",
+    });
+    expect(parsed.fiveAxisSummary[1]).toEqual({
+      axis: "2. Code reuse",
+      state: "recommendations",
+      takeaway: "Extract shared loop helper.",
+    });
+  });
 });

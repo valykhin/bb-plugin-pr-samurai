@@ -135,47 +135,123 @@ const earlierCommentStatusSchema = z
     };
   });
 
-const tolerantString = z
-  .union([z.string(), z.null(), z.undefined()])
-  .transform((v) => (typeof v === "string" ? v : ""));
+const AXIS_KEY_LABELS: Record<string, string> = {
+  architecture: "1. Architecture & boundaries",
+  architectureandboundaries: "1. Architecture & boundaries",
+  codereuse: "2. Code reuse",
+  reuse: "2. Code reuse",
+  antioverengineering: "3. Anti-overengineering (KISS)",
+  kiss: "3. Anti-overengineering (KISS)",
+  bestpractices: "4. Best practices",
+  modernnativeprimitives: "5. Modern native primitives",
+  modernprimitives: "5. Modern native primitives",
+  nativeprimitives: "5. Modern native primitives",
+};
 
-const tolerantStringArray = z
-  .union([
-    z.array(z.string()),
-    z.string().transform((s) =>
-      s
-        .split(/\r?\n+/)
-        .map((line) => line.replace(/^[-*•]\s*/, "").trim())
-        .filter(Boolean),
-    ),
-    z.null().transform(() => [] as string[]),
-    z.undefined().transform(() => [] as string[]),
-  ])
-  .default([]);
-
-function tolerantObjectArray<T>(itemSchema: z.ZodType<T | null>) {
-  return z
-    .union([
-      z.array(itemSchema).transform((items) => items.filter((x): x is T => x !== null)),
-      z.null().transform(() => [] as T[]),
-      z.undefined().transform(() => [] as T[]),
-    ])
-    .default([]);
+function formatAxisKeyLabel(key: string): string {
+  const compact = key.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  return AXIS_KEY_LABELS[compact] ?? key.trim();
 }
 
-const reviewerJsonSchema = z.object({
-  verdict: z.enum(["can_merge", "needs_changes", "blocked", "comment_only"]),
-  reply: tolerantString,
-  summary: tolerantString,
-  fiveAxisSummary: tolerantObjectArray(fiveAxisEntrySchema),
-  generalFindings: tolerantObjectArray(generalFindingSchema),
-  inlineComments: tolerantObjectArray(inlineCommentSchema),
-  missingTests: tolerantStringArray,
-  recommendations: tolerantStringArray,
-  earlierComments: tolerantObjectArray(earlierCommentStatusSchema),
-  coverage: tolerantStringArray,
-  followUpQuestions: tolerantStringArray,
-});
+function parseFiveAxisSummary(raw: unknown): ParsedReviewOutput["fiveAxisSummary"] {
+  if (Array.isArray(raw)) {
+    const out: ParsedReviewOutput["fiveAxisSummary"] = [];
+    for (const item of raw) {
+      const parsed = fiveAxisEntrySchema.safeParse(item);
+      if (parsed.success && parsed.data) out.push(parsed.data);
+    }
+    return out;
+  }
+  if (raw && typeof raw === "object") {
+    const out: ParsedReviewOutput["fiveAxisSummary"] = [];
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      const axis = formatAxisKeyLabel(key);
+      if (typeof value === "string" && value.trim()) {
+        out.push({ axis, state: "ok", takeaway: value.trim() });
+      } else if (value && typeof value === "object") {
+        const obj = value as Record<string, unknown>;
+        const takeaway = firstNonEmptyString(obj.takeaway, obj.summary, obj.note, obj.details);
+        if (takeaway) {
+          out.push({
+            axis: firstNonEmptyString(obj.axis, obj.name, obj.title) || axis,
+            state: normalizeAxisState(obj.state ?? obj.status),
+            takeaway,
+          });
+        }
+      }
+    }
+    return out;
+  }
+  return [];
+}
+
+function parseTolerantStringList(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item) => (typeof item === "string" ? item.trim() : ""))
+      .filter(Boolean);
+  }
+  if (typeof raw === "string") {
+    return raw
+      .split(/\r?\n+/)
+      .map((line) => line.replace(/^[-*•]\s*/, "").trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function parseTolerantList<T>(raw: unknown, itemSchema: z.ZodType<T | null>): T[] {
+  if (!Array.isArray(raw)) return [];
+  const out: T[] = [];
+  for (const item of raw) {
+    const checked = itemSchema.safeParse(item);
+    if (checked.success && checked.data !== null) {
+      out.push(checked.data);
+    }
+  }
+  return out;
+}
+
+const VALID_VERDICTS = new Set<ReviewVerdict>([
+  "can_merge",
+  "needs_changes",
+  "blocked",
+  "comment_only",
+]);
+
+function normalizeVerdict(raw: unknown): ReviewVerdict | null {
+  if (typeof raw !== "string") return null;
+  const normalized = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (VALID_VERDICTS.has(normalized as ReviewVerdict)) return normalized as ReviewVerdict;
+  if (normalized === "approve" || normalized === "approved") return "can_merge";
+  if (normalized === "request_changes" || normalized === "changes_requested") return "needs_changes";
+  if (normalized === "comment") return "comment_only";
+  return null;
+}
+
+function parseCandidateReviewObject(parsedJson: unknown): ParsedReviewOutput | null {
+  if (!parsedJson || typeof parsedJson !== "object" || Array.isArray(parsedJson)) {
+    return null;
+  }
+  const obj = parsedJson as Record<string, unknown>;
+  const verdict = normalizeVerdict(obj.verdict);
+  if (!verdict) return null;
+
+  return {
+    verdict,
+    reply: typeof obj.reply === "string" ? obj.reply.trim() : "",
+    summary: typeof obj.summary === "string" ? obj.summary.trim() : "",
+    fiveAxisSummary: parseFiveAxisSummary(obj.fiveAxisSummary),
+    generalFindings: parseTolerantList(obj.generalFindings, generalFindingSchema),
+    inlineComments: parseTolerantList(obj.inlineComments, inlineCommentSchema),
+    missingTests: parseTolerantStringList(obj.missingTests),
+    recommendations: parseTolerantStringList(obj.recommendations),
+    earlierComments: parseTolerantList(obj.earlierComments, earlierCommentStatusSchema),
+    coverage: parseTolerantStringList(obj.coverage),
+    followUpQuestions: parseTolerantStringList(obj.followUpQuestions),
+    rawFallback: false,
+  };
+}
 
 const SEVERITY_ORDER: Record<FindingSeverity, number> = {
   blocking: 0,
@@ -250,41 +326,9 @@ export function parseReviewerOutput(rawOutput: string): ParsedReviewOutput {
     const candidate = candidates[i]!;
     try {
       const parsedJson: unknown = JSON.parse(candidate);
-      const checked = reviewerJsonSchema.safeParse(parsedJson);
-      if (checked.success) {
-        return {
-          verdict: checked.data.verdict,
-          reply: checked.data.reply.trim(),
-          summary: checked.data.summary.trim(),
-          fiveAxisSummary: checked.data.fiveAxisSummary.map((a) => ({
-            axis: a.axis.trim(),
-            state: a.state,
-            takeaway: a.takeaway.trim(),
-          })),
-          generalFindings: checked.data.generalFindings.map((f) => ({
-            severity: f.severity,
-            area: f.area.trim(),
-            body: f.body.trim(),
-          })),
-          inlineComments: checked.data.inlineComments.map((c) => ({
-            path: c.path,
-            line: c.line,
-            side: c.side,
-            startLine: c.startLine,
-            severity: c.severity,
-            body: c.body.trim(),
-          })),
-          missingTests: checked.data.missingTests.map((x) => x.trim()).filter(Boolean),
-          recommendations: checked.data.recommendations.map((x) => x.trim()).filter(Boolean),
-          earlierComments: checked.data.earlierComments.map((e) => ({
-            item: e.item.trim(),
-            state: e.state,
-            note: e.note?.trim() || undefined,
-          })),
-          coverage: checked.data.coverage.map((x) => x.trim()).filter(Boolean),
-          followUpQuestions: checked.data.followUpQuestions.map((x) => x.trim()).filter(Boolean),
-          rawFallback: false,
-        };
+      const checked = parseCandidateReviewObject(parsedJson);
+      if (checked) {
+        return checked;
       }
     } catch {
       // Try next candidate block.

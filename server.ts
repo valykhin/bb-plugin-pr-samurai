@@ -175,10 +175,16 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
 
     settings.onChange(() => {
       invalidateClient();
-      void readConfig().then((cfg) => {
-        checkNeedsConfiguration(cfg);
-        bb.realtime.publish(STATE_CHANNEL, { reason: "settings-changed" });
-      });
+      void readConfig()
+        .then((cfg) => {
+          checkNeedsConfiguration(cfg);
+          bb.realtime.publish(STATE_CHANNEL, { reason: "settings-changed" });
+        })
+        .catch((err) => {
+          bb.log.warn(
+            `Failed to refresh config after settings change: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
     });
 
     // Native 1-click GitHub App Manifest Flow callback route (no extra port or tunnel needed!).
