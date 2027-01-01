@@ -94,7 +94,7 @@ bb plugin install .
 
 ```bash
 bb plugin config pr-samurai set authMode gh-cli
-bb plugin config pr-samurai set owners "your-github-username"
+bb plugin config pr-samurai set repositories "your-github-username"
 bb plugin config pr-samurai set allowedAuthors "your-github-username"
 bb pr-samurai test-auth
 bb pr-samurai review your-org/your-repo#42 --dry-run
@@ -115,18 +115,16 @@ Detail: Authenticated via gh CLI as @your-github-username (fallback mode: review
 
 Use a personal GitHub App so reviews post as `pr-samurai[bot]` (or your custom app slug) with real **`APPROVE`**, **`REQUEST_CHANGES`**, and **`COMMENT`** statuses — without exposing any permanent port or webhook URL.
 
-### Option A — 1-click automated setup (recommended)
+### Option A — 1-click setup inside BB Settings (recommended)
 
-PR Samurai ships the official **GitHub App Manifest Flow** built in:
+Open **bb → Settings → Installed plugins → PR Samurai → GitHub Connection** and click **Connect GitHub App (1-click)**:
 
-```bash
-bb pr-samurai setup-app --name my-pr-samurai
-```
+1. GitHub opens with minimal permissions (`Contents: read`, `Issues: write`, `Pull requests: write`) and `Webhook: off` pre-filled.
+2. Confirm creation — GitHub redirects straight back to bb (`/api/v1/plugins/pr-samurai/http/github-app/callback`) with **no extra port or tunnel required**.
+3. PR Samurai saves the `.pem` key (`0600` under `~/.bb/secrets/`), connects the app automatically, and gives you a **1-click Install App** link.
+4. Click **Test Connection**, pick your preferred provider/model in **Reviewer Model**, and toggle **Enable automatic PR polling**.
 
-1. Open the printed local URL (or expose it remotely with `bb connect expose <port>`).
-2. Click **Create GitHub App on GitHub** — permissions (`Contents: read`, `Issues: write`, `Pull requests: write`) and `Webhook: off` are pre-filled automatically.
-3. GitHub returns the `App ID` and `.pem` key directly to bb; PR Samurai saves the key (`0600` under `~/.bb/secrets/`), updates plugin settings (`authMode=github-app`, `appId`, `privateKeyPath`), and opens a **1-click Install App** link.
-4. Verify with `bb pr-samurai test-auth` and enable polling when ready: `bb plugin config pr-samurai set pollingEnabled true`.
+*(Prefer CLI? Run `bb pr-samurai setup-app --name my-pr-samurai` for the same manifest flow from a terminal.)*
 
 ### Option B — Manual setup (5 steps)
 
@@ -140,13 +138,11 @@ bb pr-samurai setup-app --name my-pr-samurai
 4. **Generate a Private Key:** copy the numeric **App ID**, click **Generate a private key**, and save the `.pem` file outside any git repo (for example `~/.config/bb-plugin-pr-samurai/app.pem`).
 5. **Install the App:** click **Install App** and install it on your user account or organization (all repositories or selected repositories).
 
-Configure and enable polling in **bb → Settings → Installed plugins → PR Samurai** or via CLI:
+Configure and enable polling in **bb → Settings → Installed plugins → PR Samurai** (paste App ID + `.pem` path under **GitHub Connection → Manual GitHub App credentials**) or via CLI:
 
 ```bash
 bb plugin config pr-samurai set authMode github-app
-bb plugin config pr-samurai set appId 123456
-bb plugin config pr-samurai set privateKeyPath "~/.config/bb-plugin-pr-samurai/app.pem"
-bb plugin config pr-samurai set owners "your-github-username"
+bb plugin config pr-samurai set repositories "your-github-username"
 bb plugin config pr-samurai set allowedAuthors "your-github-username"
 bb pr-samurai test-auth
 bb pr-samurai poll --dry-run
@@ -197,19 +193,21 @@ bb plugin config pr-samurai set pollingEnabled true
 | `bb pr-samurai poll [--dry-run] [--json]` | Run one immediate polling pass across configured owners/repos (still enforces `allowedAuthors`). |
 | `bb pr-samurai review <PR_URL\|owner/repo#n> [--dry-run] [--focus "..."] [--language auto\|en\|ru] [--json]` | Review a single pull request on demand. |
 
-### Key settings (`bb plugin config pr-samurai set <key> <value>`)
+### Settings (`bb plugin config pr-samurai set <key> <value>` + BB Settings UI)
 
 | Setting | Default | Notes |
 |---|---|---|
-| `authMode` | `github-app` | `github-app` (`APPROVE`/`REQUEST_CHANGES`/`COMMENT`) or `gh-cli` (`COMMENT`). |
-| `appId` / `installationId` | `""` | GitHub App ID; `installationId` auto-discovers per owner/repo when empty. |
-| `privateKeyPath` / `privateKeyPem` | `""` / *(secret)* | Path to `.pem` file (supports `~`) or bb `0600` secret setting. |
-| `pollingEnabled` / `pollIntervalMinutes` | `false` / `2` | Scheduled polling toggle and minimum interval (`1`–`60` min). |
-| `owners` / `includeRepos` / `ignoreRepos` | `""` | Owners/orgs to poll plus optional `owner/repo` allowlist/denylist. |
-| `allowedAuthors` | `""` | Required for polling (fail-closed); comma/newline-separated GitHub logins. |
+| `authMode` | `github-app` | `github-app` (1-click setup in **GitHub Connection** card; `APPROVE`/`REQUEST_CHANGES`/`COMMENT`) or `gh-cli` (`COMMENT`). |
+| `pollingEnabled` | `false` | Scheduled polling toggle (runs every 2 minutes when enabled). |
+| `repositories` | `""` | Unified list: `owner` (all repos), `owner/repo` (specific repo), or `-owner/repo` (exclude). |
+| `allowedAuthors` | `""` | Required for polling (fail-closed); comma/newline-separated GitHub usernames. |
 | `reviewOnOpen` | `false` | Auto-review non-draft PRs by `allowedAuthors` once per new `headSha`. |
-| `projectId` / `providerId` / `model` / `reasoningLevel` | *(personal / defaults)* | Execution target for hidden bb reviewer threads. |
-| `maxConcurrency` / `reviewTimeoutSeconds` / `maxDiffBytes` / `autoArchiveThreads` | `2` / `300` / `120000` / `true` | Parallelism, wait timeout, diff cap, and worker cleanup. |
+| `triggerPatterns` | `@pr-samurai`, `@bot` | Mention handles, plain phrases, or `/regex/flags` (one per line). |
+| `personaPreset` / `customPersonaPrompt` | `shogun-samurai` / `""` | Voice preset (`shogun-samurai`, `calm-sensei`, `neutral-engineer`, `custom`) + extra instructions. |
+| `reviewLanguage` | `auto` | `auto` (matches comment/PR language), `en`, or `ru`. |
+| `castframePath` | `""` | Optional Castframe version (`v0.58.0`, `main`, `owner/repo@ref`) or local checkout path. |
+| **GitHub Connection** *(Settings UI card)* | — | 1-click GitHub App setup, Install/Manage link, live **Test Connection**, and manual App ID / `.pem` fallback. |
+| **Reviewer Model** *(Settings UI card)* | BB default | Dropdowns for installed BB agent provider, model, and reasoning level. |
 
 ---
 

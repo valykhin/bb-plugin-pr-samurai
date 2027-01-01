@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  parseRepositoriesSetting,
   resolveConfig,
   validateConfigForPolling,
   type RawPluginSettings,
@@ -224,31 +225,15 @@ describe("rules loader & prompt builder", () => {
     // resolveConfig defaults for blank triggerPatterns and unknown personaPreset
     const rawDefaults = {
       authMode: "github-app",
-      appId: "",
-      installationId: "",
-      privateKeyPath: "",
-      privateKeyPem: undefined,
-      botLogin: "",
       pollingEnabled: false,
-      pollIntervalMinutes: 2,
-      owners: "",
-      includeRepos: "",
-      ignoreRepos: "",
+      repositories: "",
       allowedAuthors: "",
       triggerPatterns: "   \n  ",
       reviewOnOpen: false,
       personaPreset: "unknown-preset" as unknown as RawPluginSettings["personaPreset"],
       customPersonaPrompt: "",
       reviewLanguage: "auto",
-      projectId: undefined,
-      providerId: "",
-      model: "",
-      reasoningLevel: "",
       castframePath: "",
-      maxConcurrency: 2,
-      reviewTimeoutSeconds: 300,
-      maxDiffBytes: 120000,
-      autoArchiveThreads: true,
     } satisfies RawPluginSettings;
     const resolved = resolveConfig(rawDefaults);
     expect(resolved.triggerPatterns).toEqual(["@pr-samurai", "@bot"]);
@@ -471,32 +456,22 @@ describe("rules loader & prompt builder", () => {
   it("sanitizes lone '@' and deduplicates allowedAuthors so polling remains fail-closed", () => {
     const baseRaw: RawPluginSettings = {
       authMode: "gh-cli",
-      appId: "",
-      installationId: "",
-      privateKeyPath: "",
-      privateKeyPem: undefined,
-      botLogin: "",
       pollingEnabled: true,
-      pollIntervalMinutes: 2,
-      owners: "acme",
-      includeRepos: "",
-      ignoreRepos: "",
+      repositories: "acme\nother/lib\n-acme/noisy",
       allowedAuthors: "@, @@@,   ",
       triggerPatterns: "@pr-samurai",
       reviewOnOpen: false,
       personaPreset: "shogun-samurai",
       customPersonaPrompt: "",
       reviewLanguage: "auto",
-      projectId: undefined,
-      providerId: "",
-      model: "",
-      reasoningLevel: "",
       castframePath: "",
-      maxConcurrency: 2,
-      reviewTimeoutSeconds: 300,
-      maxDiffBytes: 120000,
-      autoArchiveThreads: true,
     };
+
+    expect(parseRepositoriesSetting(baseRaw.repositories)).toEqual({
+      owners: ["acme"],
+      includeRepos: ["other/lib"],
+      ignoreRepos: ["acme/noisy"],
+    });
 
     const loneAt = resolveConfig(baseRaw);
     expect(loneAt.allowedAuthors).toEqual([]);

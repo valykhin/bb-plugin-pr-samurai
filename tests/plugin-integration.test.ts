@@ -112,7 +112,7 @@ function makeMockGitHubClient(
 describe("bb plugin integration", () => {
   it("passes public SDK boundary scan with zero violations", async () => {
     const scan = await experimental_scanPublicSdkOnly(PACKAGE_ROOT, {
-      allow: [/^vitest(?:\/config)?$/, /^better-sqlite3$/],
+      allow: [/^vitest(?:\/config)?$/, /^better-sqlite3$/, /^react(?:\/.*)?$/],
     });
     expect(scan.violations).toEqual([]);
     expect(scan.privateDependencies).toEqual([]);
@@ -188,14 +188,9 @@ describe("bb plugin integration", () => {
       pluginId: "pr-samurai",
       settings: {
         authMode: "github-app",
-        appId: "12345",
-        privateKeyPath: "/tmp/dummy.pem",
         pollingEnabled: true,
-        owners: "acme",
+        repositories: "acme",
         allowedAuthors: "", // Start empty to verify fail-closed!
-        providerId: "claude-code",
-        model: "claude-sonnet-4-6",
-        reasoningLevel: "high",
       },
       sdk: {
         projects: {
@@ -221,6 +216,37 @@ describe("bb plugin integration", () => {
 
     const plugin = createPlugin({ createClient: () => mockClient });
     await plugin(bb);
+
+    // Connect GitHub App & configure model via the Settings UI RPC endpoints
+    const savedApp = (await harness.behavior.callRpc("saveManualApp", {
+      appId: "12345",
+      privateKeyPath: "/tmp/dummy.pem",
+    })) as { githubApp: { connected: boolean; appId: string } };
+    expect(savedApp.githubApp.connected).toBe(true);
+    expect(savedApp.githubApp.appId).toBe("12345");
+
+    const savedModel = (await harness.behavior.callRpc("saveModelConfig", {
+      providerId: "claude-code",
+      model: "claude-sonnet-4-6",
+      reasoningLevel: "high",
+    })) as { modelConfig: { providerId: string | null; model: string | null } };
+    expect(savedModel.modelConfig.providerId).toBe("claude-code");
+    expect(savedModel.modelConfig.model).toBe("claude-sonnet-4-6");
+
+    // Verify 1-click browser setup RPC prepares manifest with exact plugin HTTP callback URL
+    const prepared = (await harness.behavior.callRpc("prepareAppSetup", {
+      appName: "pr-samurai-demo",
+      origin: "https://brainlab.getbb.app",
+    })) as { actionUrl: string; manifestJson: string; redirectUrl: string };
+    expect(prepared.actionUrl).toContain("https://github.com/settings/apps/new?state=");
+    expect(prepared.redirectUrl).toBe(
+      "https://brainlab.getbb.app/api/v1/plugins/pr-samurai/http/github-app/callback",
+    );
+    expect(JSON.parse(prepared.manifestJson).hook_attributes.active).toBe(false);
+
+    // Reject forged/unknown CSRF state on /github-app/callback
+    const badCb = await harness.behavior.fetchHttp("GET", "/github-app/callback?code=abc&state=forged");
+    expect(badCb.status).toBe(400);
 
     // 1. Fail-closed check: empty allowedAuthors -> schedule skips, 0 spawns, 0 reviews posted.
     await harness.behavior.runSchedule("poll-prs");
@@ -349,7 +375,7 @@ describe("bb plugin integration", () => {
       pluginId: "pr-samurai",
       settings: {
         authMode: "gh-cli",
-        owners: "alice",
+        repositories: "alice",
         allowedAuthors: "alice",
         reviewLanguage: "auto",
       },
@@ -407,7 +433,7 @@ describe("bb plugin integration", () => {
     const enClient = makeMockGitHubClient(enPr, [], { mode: "gh-cli", botSlug: "alice" });
     const { bb: bb2, harness: harness2 } = createFakePluginHost({
       pluginId: "pr-samurai",
-      settings: { authMode: "gh-cli", owners: "alice", allowedAuthors: "alice", reviewLanguage: "auto" },
+      settings: { authMode: "gh-cli", repositories: "alice", allowedAuthors: "alice", reviewLanguage: "auto" },
       sdk: {
         projects: { list: async () => [{ id: "proj_1", name: "Personal", kind: "personal" } as never] },
         threads: {
@@ -472,7 +498,7 @@ describe("bb plugin integration", () => {
       pluginId: "pr-samurai",
       settings: {
         authMode: "gh-cli",
-        owners: "acme",
+        repositories: "acme",
         allowedAuthors: "alice",
       },
       sdk: {

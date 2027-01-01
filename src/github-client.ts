@@ -118,10 +118,10 @@ export function filterRepositories(
     const key = repo.fullName.toLowerCase();
     if (seen.has(key)) continue;
     if (ignoreSet.has(key)) continue;
-    if (includeSet.size > 0) {
-      if (!includeSet.has(key)) continue;
-    } else if (ownerSet.size > 0 && !ownerSet.has(repo.owner.toLowerCase())) {
-      continue;
+    if (ownerSet.size > 0 || includeSet.size > 0) {
+      const matchesOwner = ownerSet.has(repo.owner.toLowerCase());
+      const matchesExplicit = includeSet.has(key);
+      if (!matchesOwner && !matchesExplicit) continue;
     }
     seen.add(key);
     out.push(repo);

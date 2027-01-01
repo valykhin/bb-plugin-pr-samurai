@@ -258,18 +258,99 @@ export function savePrivateKeyFile(slug: string, pem: string, customPath?: strin
   return targetPath;
 }
 
-function githubNewAppUrl(state: string, org: string | null): string {
+export function buildGitHubManifestActionUrl(state: string, org: string | null): string {
   const base = org
     ? `https://github.com/organizations/${encodeURIComponent(org)}/settings/apps/new`
     : "https://github.com/settings/apps/new";
   return `${base}?state=${encodeURIComponent(state)}`;
 }
 
-function constantTimeStateMatch(expected: string, actual: string): boolean {
+export function verifyCsrfState(expected: string, actual: string): boolean {
   const a = Buffer.from(expected, "utf8");
   const b = Buffer.from(actual, "utf8");
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
+}
+
+interface PendingCallbackState {
+  state: string;
+  expiresAtMs: number;
+  used: boolean;
+}
+
+/**
+ * Tracks single-use CSRF state tokens for the native BB Settings UI (`bb.http` callback route).
+ */
+export class BrowserManifestSetupStore {
+  private readonly pending = new Map<string, PendingCallbackState>();
+
+  prepare(options: {
+    appName?: string;
+    org?: string;
+    redirectUrl: string;
+    ttlMs?: number;
+  }): { actionUrl: string; manifestJson: string; redirectUrl: string; state: string } {
+    this.pruneExpired();
+    const state = randomBytes(16).toString("hex");
+    const ttlMs = options.ttlMs ?? 15 * 60_000;
+    this.pending.set(state, {
+      state,
+      expiresAtMs: Date.now() + ttlMs,
+      used: false,
+    });
+
+    const org = options.org?.trim().replace(/^@/, "") || null;
+    const manifest = buildAppManifest({
+      appName: sanitizeAppName(options.appName),
+      redirectUrl: options.redirectUrl,
+    });
+    return {
+      actionUrl: buildGitHubManifestActionUrl(state, org),
+      manifestJson: JSON.stringify(manifest),
+      redirectUrl: manifest.redirect_url,
+      state,
+    };
+  }
+
+  /** Atomically consume a valid, unexpired single-use state token (constant-time comparison). */
+  consume(candidateState: string): boolean {
+    this.pruneExpired();
+    const trimmed = candidateState.trim();
+    if (!trimmed) return false;
+    for (const [key, entry] of this.pending.entries()) {
+      if (verifyCsrfState(entry.state, trimmed)) {
+        if (entry.used || entry.expiresAtMs <= Date.now()) {
+          this.pending.delete(key);
+          return false;
+        }
+        entry.used = true;
+        this.pending.delete(key);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  clear(): void {
+    this.pending.clear();
+  }
+
+  private pruneExpired(): void {
+    const now = Date.now();
+    for (const [key, entry] of this.pending.entries()) {
+      if (entry.used || entry.expiresAtMs <= now) {
+        this.pending.delete(key);
+      }
+    }
+  }
+}
+
+function githubNewAppUrl(state: string, org: string | null): string {
+  return buildGitHubManifestActionUrl(state, org);
+}
+
+function constantTimeStateMatch(expected: string, actual: string): boolean {
+  return verifyCsrfState(expected, actual);
 }
 
 /**

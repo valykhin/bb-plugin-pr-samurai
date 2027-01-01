@@ -2,21 +2,35 @@ import {
   PluginCliError,
   cliCommand,
   defineCli,
+  experimental_PluginRpcRefusal,
   type BbPluginApi,
 } from "@get-bb/plugin-sdk";
 import { createHash } from "node:crypto";
+import { rpcContract, STATE_CHANNEL, type SettingsPanelState } from "./contract.ts";
 import {
+  GITHUB_APP_KV_KEY,
+  MODEL_CONFIG_KV_KEY,
   SETTINGS_DESCRIPTORS,
   resolveConfig,
   validateConfigForPolling,
   type ResolvedConfig,
+  type StoredGitHubAppConfig,
+  type StoredModelConfig,
 } from "./src/config.ts";
+import {
+  BrowserManifestSetupStore,
+  GitHubAppSetupManager,
+  exchangeManifestCode,
+  renderErrorPageHtml,
+  renderSuccessPageHtml,
+  savePrivateKeyFile,
+  type SetupCompletedResult,
+} from "./src/github-app-setup.ts";
 import {
   createGitHubClient,
   parsePullRequestRef,
   type GitHubClient,
 } from "./src/github-client.ts";
-import { GitHubAppSetupManager } from "./src/github-app-setup.ts";
 import { PLUGIN_IDENTITY } from "./src/identity.ts";
 import { ReviewRunner } from "./src/reviewer-runner.ts";
 import { ReviewStateStore } from "./src/state-store.ts";
@@ -31,6 +45,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
     const store = new ReviewStateStore(bb.storage.kv);
     const runner = new ReviewRunner(bb, store);
     const setupManager = new GitHubAppSetupManager();
+    const browserSetupStore = new BrowserManifestSetupStore();
     const disposeController = new AbortController();
 
     let cachedClientKey = "";
@@ -51,6 +66,11 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
       ]);
     }
 
+    function invalidateClient(): void {
+      cachedClient = null;
+      cachedClientKey = "";
+    }
+
     function getGitHubClient(config: ResolvedConfig): GitHubClient {
       const key = clientFingerprint(config);
       if (cachedClient && cachedClientKey === key) {
@@ -62,8 +82,23 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
       return cachedClient;
     }
 
+    async function readStoredGitHubApp(): Promise<StoredGitHubAppConfig | null> {
+      const stored = await bb.storage.kv.get<StoredGitHubAppConfig>(GITHUB_APP_KV_KEY);
+      return stored && typeof stored === "object" ? stored : null;
+    }
+
+    async function readStoredModelConfig(): Promise<StoredModelConfig | null> {
+      const stored = await bb.storage.kv.get<StoredModelConfig>(MODEL_CONFIG_KV_KEY);
+      return stored && typeof stored === "object" ? stored : null;
+    }
+
     async function readConfig(): Promise<ResolvedConfig> {
-      return resolveConfig(await settings.get());
+      const [raw, githubApp, modelConfig] = await Promise.all([
+        settings.get(),
+        readStoredGitHubApp(),
+        readStoredModelConfig(),
+      ]);
+      return resolveConfig(raw, { githubApp, modelConfig });
     }
 
     function checkNeedsConfiguration(config: ResolvedConfig): void {
@@ -74,13 +109,302 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
       }
     }
 
+    async function buildPanelState(): Promise<SettingsPanelState> {
+      const [config, githubApp] = await Promise.all([readConfig(), readStoredGitHubApp()]);
+      const appId = (githubApp?.appId ?? "").trim();
+      const privateKeyPath = (githubApp?.privateKeyPath ?? "").trim();
+      const slug = (githubApp?.slug ?? "").trim();
+      const installUrl =
+        (githubApp?.installUrl ?? "").trim() ||
+        (slug ? `https://github.com/apps/${encodeURIComponent(slug)}/installations/new` : "");
+
+      return {
+        pluginId: bb.pluginId,
+        authMode: config.authMode,
+        githubApp: {
+          connected: Boolean(appId && privateKeyPath),
+          appId,
+          privateKeyPath,
+          slug,
+          installUrl,
+        },
+        modelConfig: {
+          providerId: config.providerId,
+          model: config.model,
+          reasoningLevel: config.reasoningLevel,
+        },
+        pollingEnabled: config.pollingEnabled,
+        pollingIssues: validateConfigForPolling(config),
+        activeReviews: runner.activeReviews,
+      };
+    }
+
+    async function persistCompletedAppSetup(result: SetupCompletedResult): Promise<void> {
+      const storedApp: StoredGitHubAppConfig = {
+        appId: result.appId,
+        privateKeyPath: result.privateKeyPath,
+        slug: result.slug,
+        installUrl: result.installUrl,
+      };
+      await bb.storage.kv.set(GITHUB_APP_KV_KEY, storedApp);
+
+      const current = await readConfig();
+      const patch: Partial<{
+        authMode: string;
+        repositories: string;
+        allowedAuthors: string;
+      }> = {
+        authMode: "github-app",
+      };
+      if (result.ownerLogin) {
+        if (current.owners.length === 0 && current.includeRepos.length === 0) {
+          patch.repositories = result.ownerLogin;
+        }
+        if (current.allowedAuthors.length === 0) {
+          patch.allowedAuthors = result.ownerLogin;
+        }
+      }
+      await settings.experimental_set(patch);
+      invalidateClient();
+      bb.realtime.publish(STATE_CHANNEL, { reason: "github-app-connected" });
+    }
+
     const initialConfig = await readConfig();
     checkNeedsConfiguration(initialConfig);
 
-    settings.onChange((nextRaw) => {
-      cachedClient = null;
-      cachedClientKey = "";
-      checkNeedsConfiguration(resolveConfig(nextRaw));
+    settings.onChange(() => {
+      invalidateClient();
+      void readConfig().then((cfg) => {
+        checkNeedsConfiguration(cfg);
+        bb.realtime.publish(STATE_CHANNEL, { reason: "settings-changed" });
+      });
+    });
+
+    // Native 1-click GitHub App Manifest Flow callback route (no extra port or tunnel needed!).
+    bb.http.route(
+      "GET",
+      "/github-app/callback",
+      async (c) => {
+        const reqUrl = new URL(c.req.url);
+        const state = reqUrl.searchParams.get("state") ?? "";
+        const code = reqUrl.searchParams.get("code") ?? "";
+
+        if (!browserSetupStore.consume(state)) {
+          return new Response(
+            renderErrorPageHtml(
+              "Invalid, expired, or already-used setup state. Return to BB Settings → PR Samurai and click Connect GitHub App again.",
+            ),
+            {
+              status: 400,
+              headers: {
+                "Content-Type": "text/html; charset=utf-8",
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+              },
+            },
+          );
+        }
+
+        if (!code.trim()) {
+          return new Response(
+            renderErrorPageHtml("GitHub did not return a manifest conversion code."),
+            {
+              status: 400,
+              headers: {
+                "Content-Type": "text/html; charset=utf-8",
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+              },
+            },
+          );
+        }
+
+        try {
+          const converted = await exchangeManifestCode(code);
+          const privateKeyPath = savePrivateKeyFile(converted.slug, converted.pem);
+          const result: SetupCompletedResult = {
+            appId: String(converted.id),
+            slug: converted.slug,
+            name: converted.name,
+            htmlUrl: converted.htmlUrl,
+            installUrl: converted.installUrl,
+            ownerLogin: converted.ownerLogin,
+            privateKeyPath,
+            settingsSaved: true,
+            completedAt: new Date().toISOString(),
+          };
+          await persistCompletedAppSetup(result);
+          return new Response(renderSuccessPageHtml(result), {
+            status: 200,
+            headers: {
+              "Content-Type": "text/html; charset=utf-8",
+              "Cache-Control": "no-store",
+              "X-Content-Type-Options": "nosniff",
+            },
+          });
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          bb.log.error(`GitHub App manifest callback failed: ${message}`);
+          return new Response(renderErrorPageHtml(message), {
+            status: 500,
+            headers: {
+              "Content-Type": "text/html; charset=utf-8",
+              "Cache-Control": "no-store",
+              "X-Content-Type-Options": "nosniff",
+            },
+          });
+        }
+      },
+      { auth: "none" },
+    );
+
+    bb.rpc.register(rpcContract, {
+      getSettingsPanelState: async () => buildPanelState(),
+
+      prepareAppSetup: async ({ appName, org, origin }) => {
+        let parsedOrigin: URL;
+        try {
+          parsedOrigin = new URL(origin);
+        } catch {
+          throw new experimental_PluginRpcRefusal({
+            code: "invalid",
+            message: "Invalid origin URL.",
+          });
+        }
+        if (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") {
+          throw new experimental_PluginRpcRefusal({
+            code: "invalid",
+            message: "Origin must use http or https.",
+          });
+        }
+
+        const redirectUrl = `${parsedOrigin.origin}/api/v1/plugins/${encodeURIComponent(bb.pluginId)}/http/github-app/callback`;
+        const prepared = browserSetupStore.prepare({
+          appName: appName?.trim() || undefined,
+          org: org?.trim() || undefined,
+          redirectUrl,
+        });
+        return {
+          actionUrl: prepared.actionUrl,
+          manifestJson: prepared.manifestJson,
+          redirectUrl: prepared.redirectUrl,
+        };
+      },
+
+      saveManualApp: async ({ appId, privateKeyPath, disconnect }) => {
+        if (disconnect) {
+          await bb.storage.kv.delete(GITHUB_APP_KV_KEY);
+          invalidateClient();
+          bb.realtime.publish(STATE_CHANNEL, { reason: "github-app-disconnected" });
+          return buildPanelState();
+        }
+
+        const cleanId = (appId ?? "").trim();
+        const cleanPath = (privateKeyPath ?? "").trim();
+        if (!cleanId || !cleanPath) {
+          throw new experimental_PluginRpcRefusal({
+            code: "invalid",
+            message: "Both App ID and private key (.pem) path are required.",
+          });
+        }
+
+        const existing = await readStoredGitHubApp();
+        await bb.storage.kv.set(GITHUB_APP_KV_KEY, {
+          appId: cleanId,
+          privateKeyPath: cleanPath,
+          slug: existing?.appId === cleanId ? existing.slug : "",
+          installUrl: existing?.appId === cleanId ? existing.installUrl : "",
+        } satisfies StoredGitHubAppConfig);
+        await settings.experimental_set({ authMode: "github-app" });
+        invalidateClient();
+        bb.realtime.publish(STATE_CHANNEL, { reason: "github-app-updated" });
+        return buildPanelState();
+      },
+
+      testAuth: async (_input, ctx) => {
+        const config = await readConfig();
+        let github: GitHubClient;
+        try {
+          github = getGitHubClient(config);
+        } catch (err) {
+          return {
+            ok: false,
+            mode: config.authMode,
+            login: null,
+            detail: err instanceof Error ? err.message : String(err),
+            installations: [],
+          };
+        }
+        try {
+          const result = await github.testAuth(
+            combineAbortSignals(disposeController.signal, ctx.experimental_signal),
+          );
+          // Backfill discovered slug/installUrl into stored metadata when connected manually.
+          if (result.ok && result.mode === "github-app" && result.botSlug) {
+            const existing = await readStoredGitHubApp();
+            if (existing && existing.slug !== result.botSlug) {
+              await bb.storage.kv.set(GITHUB_APP_KV_KEY, {
+                ...existing,
+                slug: result.botSlug,
+                installUrl:
+                  existing.installUrl ||
+                  `https://github.com/apps/${encodeURIComponent(result.botSlug)}/installations/new`,
+              } satisfies StoredGitHubAppConfig);
+              bb.realtime.publish(STATE_CHANNEL, { reason: "github-app-verified" });
+            }
+          }
+          return {
+            ok: result.ok,
+            mode: result.mode,
+            login: result.login ?? null,
+            detail: result.detail,
+            installations: result.installations ?? [],
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            mode: config.authMode,
+            login: null,
+            detail: err instanceof Error ? err.message : String(err),
+            installations: [],
+          };
+        }
+      },
+
+      listProviderModels: async ({ providerId }, ctx) => {
+        try {
+          const res = await bb.sdk.providers.models({
+            providerId,
+            preferCached: true,
+            signal: combineAbortSignals(disposeController.signal, ctx.experimental_signal),
+          });
+          return {
+            models: res.models.map((m) => ({
+              id: m.model || m.id,
+              displayName: m.displayName || m.model || m.id,
+              isDefault: Boolean(m.isDefault),
+              defaultReasoningEffort: m.defaultReasoningEffort || "",
+            })),
+            error: res.modelLoadError?.detail ?? res.modelLoadError?.code ?? null,
+          };
+        } catch (err) {
+          return {
+            models: [],
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+      },
+
+      saveModelConfig: async ({ providerId, model, reasoningLevel }) => {
+        const next: StoredModelConfig = {
+          providerId: providerId?.trim() || null,
+          model: model?.trim() || null,
+          reasoningLevel: reasoningLevel?.trim() || null,
+        };
+        await bb.storage.kv.set(MODEL_CONFIG_KV_KEY, next);
+        bb.realtime.publish(STATE_CHANNEL, { reason: "model-config-updated" });
+        return buildPanelState();
+      },
     });
 
     bb.events.on("experimental_thread.settled", (event) => {
@@ -115,8 +439,8 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
     bb.onDispose(() => {
       disposeController.abort();
       void setupManager.stop();
-      cachedClient = null;
-      cachedClientKey = "";
+      browserSetupStore.clear();
+      invalidateClient();
     });
 
     bb.background.schedule("poll-prs", "*/1 * * * *", async () => {
@@ -218,7 +542,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
               } catch (err) {
                 throw new PluginCliError(err instanceof Error ? err.message : String(err), {
                   code: "auth_not_configured",
-                  hint: `Run \`bb ${PLUGIN_IDENTITY.cliName} test-auth\` after configuring GitHub App settings or switching authMode to gh-cli.`,
+                  hint: `Connect a GitHub App in BB Settings → PR Samurai (or run \`bb ${PLUGIN_IDENTITY.cliName} setup-app\`) or switch authMode to gh-cli.`,
                 });
               }
 
@@ -261,7 +585,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
             },
           }),
           poll: cliCommand({
-            summary: "Run one immediate polling pass across configured owners/repositories",
+            summary: "Run one immediate polling pass across configured repositories",
             options: {
               "dry-run": {
                 type: "boolean",
@@ -278,7 +602,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
               if (issues.length > 0) {
                 throw new PluginCliError(`Polling configuration incomplete: ${issues.join("; ")}`, {
                   code: "polling_not_configured",
-                  hint: "Configure owners/includeRepos, allowedAuthors (fail-closed), and GitHub credentials in plugin settings.",
+                  hint: "Configure repositories, allowedAuthors (fail-closed), and GitHub credentials in plugin settings.",
                 });
               }
 
@@ -332,6 +656,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
               const payload = {
                 pluginId: bb.pluginId,
                 authMode: config.authMode,
+                githubAppConnected: Boolean(config.appId && config.privateKeyPath),
                 pollingEnabled: config.pollingEnabled,
                 pollIntervalMinutes: config.pollIntervalMinutes,
                 owners: config.owners,
@@ -342,6 +667,9 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 reviewOnOpen: config.reviewOnOpen,
                 personaPreset: config.personaPreset,
                 reviewLanguage: config.reviewLanguage,
+                providerId: config.providerId,
+                model: config.model,
+                reasoningLevel: config.reasoningLevel,
                 castframeConfigured: Boolean(config.castframePath),
                 maxConcurrency: config.maxConcurrency,
                 activeReviews: runner.activeReviews,
@@ -355,13 +683,27 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 return { exitCode: 0, stdout: JSON.stringify(payload, null, 2) + "\n" };
               }
 
+              const watched = [
+                ...config.owners,
+                ...config.includeRepos,
+                ...config.ignoreRepos.map((r) => `-${r}`),
+              ];
               const lines = [
                 `${PLUGIN_IDENTITY.displayName} (${bb.pluginId})`,
-                `Auth mode: ${config.authMode}`,
+                `Auth mode: ${config.authMode}${
+                  config.authMode === "github-app"
+                    ? config.appId
+                      ? ` (App ID ${config.appId}${config.botLogin ? `, @${config.botLogin}[bot]` : ""})`
+                      : " (not connected)"
+                    : ""
+                }`,
                 `Polling: ${config.pollingEnabled ? `enabled (every ${config.pollIntervalMinutes}m)` : "disabled"}`,
-                `Owners: ${config.owners.length > 0 ? config.owners.join(", ") : "(none)"}`,
+                `Repositories: ${watched.length > 0 ? watched.join(", ") : "(none)"}`,
                 `Allowed authors: ${config.allowedAuthors.length > 0 ? config.allowedAuthors.join(", ") : "(empty — fail-closed)"}`,
                 `Persona preset: ${config.personaPreset} (language: ${config.reviewLanguage})`,
+                `Model: ${config.providerId ?? "project default"}${config.model ? ` / ${config.model}` : ""}${
+                  config.reasoningLevel ? ` (${config.reasoningLevel})` : ""
+                }`,
                 `Active reviews: ${runner.activeReviews}/${config.maxConcurrency}`,
                 `Last poll: ${meta.lastPollAt ?? "never"}`,
               ];
@@ -397,7 +739,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
               } catch (err) {
                 throw new PluginCliError(err instanceof Error ? err.message : String(err), {
                   code: "auth_not_configured",
-                  hint: "Configure appId + privateKeyPath/privateKeyPem, or set authMode=gh-cli.",
+                  hint: "Connect a GitHub App in BB Settings → PR Samurai, run `bb pr-samurai setup-app`, or set authMode=gh-cli.",
                 });
               }
 
@@ -424,7 +766,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
             },
           }),
           "setup-app": cliCommand({
-            summary: "1-click GitHub App setup via the official GitHub App Manifest Flow (no webhooks)",
+            summary: "CLI 1-click GitHub App setup via the official GitHub App Manifest Flow (no webhooks)",
             options: {
               name: {
                 type: "string",
@@ -534,23 +876,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                   timeoutSeconds: input.options.timeout,
                   saveSettings: !input.options["no-save"],
                   onCompleted: async (result) => {
-                    const current = await readConfig();
-                    const patch: Record<string, string | null> = {
-                      authMode: "github-app",
-                      appId: result.appId,
-                      privateKeyPath: result.privateKeyPath,
-                      privateKeyPem: null,
-                      botLogin: result.slug,
-                    };
-                    if (result.ownerLogin) {
-                      if (current.owners.length === 0) patch.owners = result.ownerLogin;
-                      if (current.allowedAuthors.length === 0) {
-                        patch.allowedAuthors = result.ownerLogin;
-                      }
-                    }
-                    await settings.experimental_set(patch);
-                    cachedClient = null;
-                    cachedClientKey = "";
+                    await persistCompletedAppSetup(result);
                   },
                 });
 
@@ -564,8 +890,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                   `App name: ${started.appName}${started.org ? ` (org: ${started.org})` : ""}`,
                   `Expires at: ${started.expiresAt}`,
                   "",
-                  `Using bb remotely? Run \`bb connect expose ${started.port}\` and open the shared HTTPS URL instead.`,
-                  `Check progress anytime with \`bb ${PLUGIN_IDENTITY.cliName} setup-app --status\`.`,
+                  `Tip: you can also use the native "Connect GitHub App" button inside BB Settings → PR Samurai without exposing any port.`,
                 ];
                 return { exitCode: 0, stdout: lines.join("\n") + "\n" };
               } catch (err) {

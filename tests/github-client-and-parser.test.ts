@@ -44,7 +44,11 @@ describe("GitHub client adapters & review parser", () => {
     expect(filterRepositories(repos, ["acme"], [], ["acme/web"]).map((r) => r.fullName)).toEqual([
       "acme/api",
     ]);
-    expect(filterRepositories(repos, ["acme"], ["other/lib"], []).map((r) => r.fullName)).toEqual([
+    expect(filterRepositories(repos, [], ["other/lib"], []).map((r) => r.fullName)).toEqual([
+      "other/lib",
+    ]);
+    expect(filterRepositories(repos, ["acme"], ["other/lib"], ["acme/web"]).map((r) => r.fullName)).toEqual([
+      "acme/api",
       "other/lib",
     ]);
   });

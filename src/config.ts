@@ -4,13 +4,33 @@ import { PLUGIN_IDENTITY } from "./identity.ts";
 import type { AuthMode, PersonaPreset, ReviewLanguageSetting } from "./types.ts";
 
 export const DEFAULT_TRIGGER_PATTERNS = `@${PLUGIN_IDENTITY.defaultHandle}\n@bot`;
+export const DEFAULT_POLL_INTERVAL_MINUTES = 2;
+export const DEFAULT_MAX_CONCURRENCY = 2;
+export const DEFAULT_REVIEW_TIMEOUT_SECONDS = 300;
+export const DEFAULT_MAX_DIFF_BYTES = 180_000;
+
+export const GITHUB_APP_KV_KEY = "config:v1:github-app";
+export const MODEL_CONFIG_KV_KEY = "config:v1:model";
+
+export interface StoredGitHubAppConfig {
+  appId: string;
+  privateKeyPath: string;
+  slug: string;
+  installUrl: string;
+}
+
+export interface StoredModelConfig {
+  providerId: string | null;
+  model: string | null;
+  reasoningLevel: string | null;
+}
 
 export const SETTINGS_DESCRIPTORS = {
   authMode: {
     type: "select",
     label: "GitHub authentication mode",
     description:
-      "Use a GitHub App (recommended: real APPROVE / REQUEST_CHANGES statuses, no webhooks) or fall back to local gh CLI (posts COMMENT).",
+      "GitHub App (recommended: 1-click setup below, real APPROVE / REQUEST_CHANGES statuses) or local gh CLI fallback (COMMENT only).",
     options: ["github-app", "gh-cli"],
     experimental_optionLabels: {
       "github-app": "GitHub App (recommended)",
@@ -18,75 +38,18 @@ export const SETTINGS_DESCRIPTORS = {
     },
     default: "github-app",
   },
-  appId: {
-    type: "string",
-    label: "GitHub App ID",
-    description: "Numeric App ID from your GitHub App settings page.",
-    default: "",
-  },
-  installationId: {
-    type: "string",
-    label: "GitHub App installation ID (optional)",
-    description:
-      "Leave empty to auto-discover installations for each polled owner/repo.",
-    default: "",
-  },
-  privateKeyPath: {
-    type: "string",
-    label: "GitHub App private key (.pem) path",
-    description:
-      "Local filesystem path to the downloaded .pem private key (supports ~). Keep the key outside git repositories.",
-    default: "",
-  },
-  privateKeyPem: {
-    type: "string",
-    label: "GitHub App private key PEM (secret alternative)",
-    description:
-      "Optional alternative to privateKeyPath: stored in bb's 0600 secrets directory, never in the database or frontend.",
-    secret: true,
-  },
-  botLogin: {
-    type: "string",
-    label: "Bot login / mention handle (optional)",
-    description:
-      "Optional handle without @ or [bot] (e.g. pr-samurai). Auto-discovered from GitHub App slug or gh CLI user when empty.",
-    default: "",
-  },
   pollingEnabled: {
     type: "boolean",
-    label: "Enable scheduled PR polling",
+    label: "Enable automatic PR polling",
     description:
-      "Poll open PRs on the configured interval. Keep disabled until credentials and allowedAuthors are configured.",
+      "Check open PRs every 2 minutes. Keep off until GitHub auth, repositories, and allowedAuthors are configured.",
     default: false,
   },
-  pollIntervalMinutes: {
-    type: "number",
-    label: "Poll interval (minutes)",
-    description: "Minimum minutes between scheduled poll passes (1–60).",
-    experimental_schema: z.number().int().min(1).max(60),
-    default: 2,
-  },
-  owners: {
+  repositories: {
     type: "string",
-    label: "GitHub owners / organizations to poll",
+    label: "Repositories / owners to watch",
     description:
-      "Comma- or newline-separated GitHub usernames or organizations whose repositories should be polled.",
-    experimental_multiline: true,
-    default: "",
-  },
-  includeRepos: {
-    type: "string",
-    label: "Include repositories (optional allowlist)",
-    description:
-      "Optional comma- or newline-separated owner/repo entries. When non-empty, only these repositories are polled.",
-    experimental_multiline: true,
-    default: "",
-  },
-  ignoreRepos: {
-    type: "string",
-    label: "Ignore repositories (optional denylist)",
-    description:
-      "Optional comma- or newline-separated owner/repo entries to exclude from polling.",
+      "One per line or comma-separated: owner (all repos), owner/repo (specific repo), or -owner/repo (exclude).",
     experimental_multiline: true,
     default: "",
   },
@@ -94,55 +57,53 @@ export const SETTINGS_DESCRIPTORS = {
     type: "string",
     label: "Allowed GitHub authors (fail-closed)",
     description:
-      "REQUIRED for polling: comma- or newline-separated GitHub usernames permitted to trigger reviews. When empty, scheduled polling refuses to run reviews so external users cannot burn quota.",
+      "REQUIRED for polling: GitHub usernames permitted to trigger reviews. Polling stays blocked while empty so strangers on public repos cannot burn quota.",
     experimental_multiline: true,
     default: "",
-  },
-  triggerPatterns: {
-    type: "string",
-    label: "Trigger patterns",
-    description:
-      "One pattern per line. Supports @pr-samurai, @bot (resolved bot handle), custom @aliases, plain text (case-insensitive), or /regex/flags.",
-    experimental_multiline: true,
-    default: DEFAULT_TRIGGER_PATTERNS,
   },
   reviewOnOpen: {
     type: "boolean",
     label: "Auto-review newly opened PRs",
     description:
-      "When enabled, non-draft open PRs authored by allowedAuthors are reviewed once per new head SHA even without an explicit comment trigger.",
+      "Automatically review non-draft PRs by allowedAuthors once per new HEAD commit even without an @mention.",
     default: false,
+  },
+  triggerPatterns: {
+    type: "string",
+    label: "Trigger patterns",
+    description:
+      "One per line. Supports @pr-samurai, @bot (resolved bot handle), custom phrases (case-insensitive), or /regex/flags.",
+    experimental_multiline: true,
+    default: DEFAULT_TRIGGER_PATTERNS,
   },
   personaPreset: {
     type: "select",
-    label: "Reviewer persona preset",
-    description:
-      "Choose PR Samurai's voice while preserving the Bushido evidence-based review code.",
+    label: "Reviewer persona",
+    description: "Voice style while keeping the evidence-based Bushido review code.",
     options: ["shogun-samurai", "calm-sensei", "neutral-engineer", "custom"],
     experimental_optionLabels: {
-      "shogun-samurai": "Shogun Samurai (default — noble gatekeeper of main)",
-      "calm-sensei": "Calm Sensei (restrained senior mentor)",
-      "neutral-engineer": "Neutral Engineer (plain staff-engineer prose)",
-      custom: "Custom (use Custom persona prompt)",
+      "shogun-samurai": "Shogun Samurai (default)",
+      "calm-sensei": "Calm Sensei",
+      "neutral-engineer": "Neutral Engineer",
+      custom: "Custom (use prompt below)",
     },
     default: "shogun-samurai",
   },
   customPersonaPrompt: {
     type: "string",
-    label: "Custom persona prompt (optional)",
+    label: "Custom style instructions (optional)",
     description:
-      "Additional communication-style instructions appended to the selected preset (or replacing the preset voice when personaPreset is 'custom').",
+      "Extra style instructions appended to the preset (or replacing it when persona is 'custom').",
     experimental_multiline: true,
     experimental_schema: z
       .string()
-      .max(4096, "Custom persona prompt must be at most 4096 characters"),
+      .max(4096, "Custom style instructions must be at most 4096 characters"),
     default: "",
   },
   reviewLanguage: {
     type: "select",
     label: "Review language",
-    description:
-      "Language for review replies and findings. 'auto' matches the language of the author's comment or PR description.",
+    description: "'auto' replies in the language of the triggering comment or PR.",
     options: ["auto", "en", "ru"],
     experimental_optionLabels: {
       auto: "Auto (match author's language)",
@@ -151,66 +112,12 @@ export const SETTINGS_DESCRIPTORS = {
     },
     default: "auto",
   },
-  projectId: {
-    type: "project",
-    label: "BB project for reviewer threads",
-    description:
-      "BB project where isolated hidden reviewer threads are spawned. Defaults to bb's Personal project when available, or the first project.",
-  },
-  providerId: {
-    type: "string",
-    label: "BB agent provider (optional)",
-    description:
-      "Optional provider ID for spawned review threads (e.g. claude-code, codex, antigravity-plus). Empty uses the project default.",
-    default: "",
-  },
-  model: {
-    type: "string",
-    label: "Model override (optional)",
-    description: "Optional model ID for spawned review threads.",
-    default: "",
-  },
-  reasoningLevel: {
-    type: "string",
-    label: "Reasoning level (optional)",
-    description: "Optional reasoning level for spawned review threads (e.g. medium, high).",
-    default: "",
-  },
   castframePath: {
     type: "string",
-    label: "Castframe kit version or path (optional)",
+    label: "Castframe rules version or path (optional)",
     description:
-      "Optional Castframe review rules source: a version/ref fetched read-only from GitHub (e.g. v0.58.0, main, owner/repo@v0.58.0, or https://github.com/owner/repo/tree/v0.58.0) OR a local checkout path.",
+      "Optional Castframe version fetched read-only from GitHub (e.g. v0.58.0, main, owner/repo@v0.58.0) or a local checkout path.",
     default: "",
-  },
-  maxConcurrency: {
-    type: "number",
-    label: "Max concurrent reviews",
-    description: "Maximum simultaneous BB reviewer threads (1–8).",
-    experimental_schema: z.number().int().min(1).max(8),
-    default: 2,
-  },
-  reviewTimeoutSeconds: {
-    type: "number",
-    label: "Review timeout (seconds)",
-    description: "Maximum wait time for a reviewer thread to finish (30–1800).",
-    experimental_schema: z.number().int().min(30).max(1800),
-    default: 300,
-  },
-  maxDiffBytes: {
-    type: "number",
-    label: "Max diff payload (bytes)",
-    description:
-      "Upper bound on diff text passed to the reviewer prompt (16384–500000). Files beyond the cap are noted in Coverage.",
-    experimental_schema: z.number().int().min(16384).max(500000),
-    default: 120000,
-  },
-  autoArchiveThreads: {
-    type: "boolean",
-    label: "Auto-archive reviewer threads",
-    description:
-      "Archive and stop each hidden reviewer thread immediately after posting the review.",
-    default: true,
   },
 } as const satisfies Record<string, PluginSettingDescriptor>;
 
@@ -275,6 +182,50 @@ export function parseHandles(raw: string | undefined): string[] {
   return out;
 }
 
+/**
+ * Parse unified `repositories` entries into owners, explicit `owner/repo` inclusions,
+ * and `-owner/repo` exclusions.
+ */
+export function parseRepositoriesSetting(raw: string | undefined): {
+  owners: string[];
+  includeRepos: string[];
+  ignoreRepos: string[];
+} {
+  const owners: string[] = [];
+  const includeRepos: string[] = [];
+  const ignoreRepos: string[] = [];
+  const seenOwners = new Set<string>();
+  const seenInclude = new Set<string>();
+  const seenIgnore = new Set<string>();
+
+  for (const part of parseList(raw)) {
+    const isNegated = part.startsWith("-");
+    const cleaned = (isNegated ? part.slice(1) : part).trim().replace(/^@+/, "");
+    if (!cleaned) continue;
+
+    if (cleaned.includes("/")) {
+      const normalized = cleaned.toLowerCase();
+      if (isNegated) {
+        if (!seenIgnore.has(normalized)) {
+          seenIgnore.add(normalized);
+          ignoreRepos.push(normalized);
+        }
+      } else if (!seenInclude.has(normalized)) {
+        seenInclude.add(normalized);
+        includeRepos.push(normalized);
+      }
+    } else if (!isNegated) {
+      const key = cleaned.toLowerCase();
+      if (!seenOwners.has(key)) {
+        seenOwners.add(key);
+        owners.push(cleaned);
+      }
+    }
+  }
+
+  return { owners, includeRepos, ignoreRepos };
+}
+
 /** Parse newline-separated trigger patterns (commas may appear inside regexes, so split by line only). */
 export function parseLines(raw: string | undefined): string[] {
   if (!raw) return [];
@@ -298,24 +249,34 @@ function parsePersonaPreset(raw: string | undefined): PersonaPreset {
   return "shogun-samurai";
 }
 
-export function resolveConfig(raw: RawPluginSettings): ResolvedConfig {
+export function resolveConfig(
+  raw: RawPluginSettings,
+  stored?: {
+    githubApp?: StoredGitHubAppConfig | null;
+    modelConfig?: StoredModelConfig | null;
+  },
+): ResolvedConfig {
   const authMode: AuthMode = raw.authMode === "gh-cli" ? "gh-cli" : "github-app";
   const reviewLanguage: ReviewLanguageSetting =
     raw.reviewLanguage === "en" || raw.reviewLanguage === "ru" ? raw.reviewLanguage : "auto";
   const triggerPatterns = parseLines(raw.triggerPatterns);
+  const { owners, includeRepos, ignoreRepos } = parseRepositoriesSetting(raw.repositories);
+
+  const githubApp = stored?.githubApp;
+  const modelConfig = stored?.modelConfig;
 
   return {
     authMode,
-    appId: raw.appId.trim(),
-    installationId: raw.installationId.trim(),
-    privateKeyPath: raw.privateKeyPath.trim(),
-    privateKeyPem: (raw.privateKeyPem ?? "").trim(),
-    botLogin: raw.botLogin.trim().replace(/^@/, "").replace(/\[bot\]$/i, ""),
+    appId: (githubApp?.appId ?? "").trim(),
+    installationId: "",
+    privateKeyPath: (githubApp?.privateKeyPath ?? "").trim(),
+    privateKeyPem: "",
+    botLogin: (githubApp?.slug ?? "").trim().replace(/^@/, "").replace(/\[bot\]$/i, ""),
     pollingEnabled: Boolean(raw.pollingEnabled),
-    pollIntervalMinutes: clampInt(raw.pollIntervalMinutes, 1, 60, 2),
-    owners: parseList(raw.owners),
-    includeRepos: parseList(raw.includeRepos).map((r) => r.toLowerCase()),
-    ignoreRepos: parseList(raw.ignoreRepos).map((r) => r.toLowerCase()),
+    pollIntervalMinutes: DEFAULT_POLL_INTERVAL_MINUTES,
+    owners,
+    includeRepos,
+    ignoreRepos,
     allowedAuthors: parseHandles(raw.allowedAuthors),
     triggerPatterns:
       triggerPatterns.length > 0 ? triggerPatterns : parseLines(DEFAULT_TRIGGER_PATTERNS),
@@ -323,33 +284,27 @@ export function resolveConfig(raw: RawPluginSettings): ResolvedConfig {
     personaPreset: parsePersonaPreset(raw.personaPreset),
     customPersonaPrompt: raw.customPersonaPrompt.trim(),
     reviewLanguage,
-    projectId: raw.projectId?.trim() || null,
-    providerId: raw.providerId.trim() || null,
-    model: raw.model.trim() || null,
-    reasoningLevel: raw.reasoningLevel.trim() || null,
+    projectId: null,
+    providerId: modelConfig?.providerId?.trim() || null,
+    model: modelConfig?.model?.trim() || null,
+    reasoningLevel: modelConfig?.reasoningLevel?.trim() || null,
     castframePath: raw.castframePath.trim() || null,
-    maxConcurrency: clampInt(raw.maxConcurrency, 1, 8, 2),
-    reviewTimeoutSeconds: clampInt(raw.reviewTimeoutSeconds, 30, 1800, 300),
-    maxDiffBytes: clampInt(raw.maxDiffBytes, 16384, 500000, 120000),
-    autoArchiveThreads: Boolean(raw.autoArchiveThreads),
+    maxConcurrency: DEFAULT_MAX_CONCURRENCY,
+    reviewTimeoutSeconds: DEFAULT_REVIEW_TIMEOUT_SECONDS,
+    maxDiffBytes: DEFAULT_MAX_DIFF_BYTES,
+    autoArchiveThreads: true,
   };
-}
-
-function clampInt(value: number, min: number, max: number, fallback: number): number {
-  if (!Number.isFinite(value)) return fallback;
-  return Math.min(max, Math.max(min, Math.trunc(value)));
 }
 
 export function validateConfigForPolling(config: ResolvedConfig): string[] {
   const issues: string[] = [];
   if (config.authMode === "github-app") {
-    if (!config.appId) issues.push("appId is required for github-app authMode");
-    if (!config.privateKeyPath && !config.privateKeyPem) {
-      issues.push("privateKeyPath or privateKeyPem is required for github-app authMode");
+    if (!config.appId || (!config.privateKeyPath && !config.privateKeyPem)) {
+      issues.push("Connect a GitHub App (via Settings UI or `bb pr-samurai setup-app`) or switch authMode to gh-cli");
     }
   }
   if (config.owners.length === 0 && config.includeRepos.length === 0) {
-    issues.push("Configure at least one entry in owners or includeRepos");
+    issues.push("Configure at least one owner or owner/repo in repositories");
   }
   if (config.allowedAuthors.length === 0) {
     issues.push(
