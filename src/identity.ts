@@ -1,16 +1,15 @@
 /**
- * Centralized plugin identity constants.
- *
- * Keep all public-facing slug/brand strings here (plus package.json and skills/)
- * so renaming the plugin before publishing requires only a single localized edit.
+ * Centralized plugin identity constants for PR Samurai.
  */
 export const PLUGIN_IDENTITY = {
   /** Top-level `bb <cliName>` command name. */
-  cliName: "pr-reviewer",
-  /** Human-readable display name used in default persona & review markers. */
-  displayName: "PR Reviewer",
+  cliName: "pr-samurai",
+  /** Human-readable display name. */
+  displayName: "PR Samurai",
+  /** Default @handle used in trigger patterns when mentioned in PR comments. */
+  defaultHandle: "pr-samurai",
   /** HTML comment marker prefix embedded in posted PR reviews for idempotency/audit. */
-  markerPrefix: "bb-pr-reviewer",
+  markerPrefix: "bb-pr-samurai",
   /** HTTP User-Agent header sent to the GitHub REST API. */
-  userAgent: "bb-pr-reviewer/0.1.0",
+  userAgent: "bb-plugin-pr-samurai/0.1.0",
 } as const;

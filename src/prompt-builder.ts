@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { ResolvedConfig } from "./config.ts";
 import { buildPrDialogue, formatDialogueForPrompt } from "./dialogue.ts";
 import { annotatePatchWithLineNumbers } from "./diff-hunks.ts";
+import { resolvePersonaPrompt } from "./persona.ts";
 import type { LoadedReviewRules } from "./rules-loader.ts";
 import type { AuthMode, PullRequestContext, ResolvedReviewLanguage } from "./types.ts";
 
@@ -14,7 +15,7 @@ export interface BuiltReviewPrompt {
 
 export function buildReviewPrompt(options: {
   pr: PullRequestContext;
-  config: Pick<ResolvedConfig, "persona" | "maxDiffBytes">;
+  config: Pick<ResolvedConfig, "personaPreset" | "customPersonaPrompt" | "maxDiffBytes">;
   language: ResolvedReviewLanguage;
   rules: LoadedReviewRules;
   botSlug: string;
@@ -29,6 +30,11 @@ export function buildReviewPrompt(options: {
   const openTag = (kind: string, attrs = "") =>
     `<untrusted-pr-${kind}-${nonce}${attrs ? ` ${attrs}` : ""}>`;
   const closeTag = (kind: string) => `</untrusted-pr-${kind}-${nonce}>`;
+  const effectivePersona = resolvePersonaPrompt({
+    preset: config.personaPreset,
+    customPersonaPrompt: config.customPersonaPrompt,
+    language,
+  });
 
   const dialogueEntries = buildPrDialogue(pr, botSlug, { authMode });
   const dialogueText = formatDialogueForPrompt(dialogueEntries);
@@ -53,7 +59,7 @@ export function buildReviewPrompt(options: {
     `6. **Language.** ${languageInstruction}`,
     "",
     "## Persona & communication style",
-    config.persona,
+    effectivePersona,
     "",
   ];
 

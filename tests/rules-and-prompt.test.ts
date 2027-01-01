@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { BUSHIDO_REVIEW_CODE, resolvePersonaPrompt } from "../src/persona.ts";
 import { buildReviewPrompt } from "../src/prompt-builder.ts";
 import { classifyDiffFiles, loadReviewRules } from "../src/rules-loader.ts";
 import type { PullRequestContext } from "../src/types.ts";
@@ -15,7 +16,7 @@ afterEach(() => {
 });
 
 function createFakeCastframe(): string {
-  const root = mkdtempSync(join(tmpdir(), "bb-pr-reviewer-cf-"));
+  const root = mkdtempSync(join(tmpdir(), "bb-pr-samurai-cf-"));
   tempDirs.push(root);
   const dirs = [
     ".agents/skills/references",
@@ -115,21 +116,72 @@ describe("rules loader & prompt builder", () => {
     const rules = loadReviewRules({ castframePath: null, files: pr.files, repoGuidance: [] });
     const built = buildReviewPrompt({
       pr,
-      config: { persona: "Be crisp and direct.", maxDiffBytes: 4096 },
+      config: {
+        personaPreset: "shogun-samurai",
+        customPersonaPrompt: "Be crisp and direct.",
+        maxDiffBytes: 4096,
+      },
       language: "ru",
       rules,
-      botSlug: "review-bot",
+      botSlug: "pr-samurai",
       triggerAuthor: "alice",
-      triggerText: "@review-bot проверь экспорт",
+      triggerText: "@pr-samurai проверь экспорт",
     });
 
     expect(built.prompt).toMatch(/<untrusted-pr-description-[0-9a-f]{12}>/);
     expect(built.prompt).toMatch(/<untrusted-pr-diff-[0-9a-f]{12}>/);
     expect(built.prompt).toContain("R2 | +export const b = 2;");
+    expect(built.prompt).toContain("Сёгун");
     expect(built.prompt).toContain("Be crisp and direct.");
     expect(built.prompt).toContain("Russian");
     expect(built.binaryOrPatchlessFiles).toEqual(["assets/icon.png"]);
     expect(built.truncatedFiles).toEqual(["src/huge.ts"]);
+  });
+
+  it("resolves Bushido code and persona presets (shogun-samurai, calm-sensei, neutral-engineer, custom)", () => {
+    for (const virtue of ["Gi", "Makoto", "Yu", "Rei", "Meiyo"]) {
+      expect(BUSHIDO_REVIEW_CODE).toContain(virtue);
+    }
+
+    const ruSamurai = resolvePersonaPrompt({
+      preset: "shogun-samurai",
+      customPersonaPrompt: "",
+      language: "ru",
+    });
+    expect(ruSamurai).toContain("Сёгун");
+    expect(ruSamurai).toContain("Gi");
+
+    const enSamurai = resolvePersonaPrompt({
+      preset: "shogun-samurai",
+      customPersonaPrompt: "",
+      language: "en",
+    });
+    expect(enSamurai).toContain("Shogun");
+    expect(enSamurai).not.toContain("«Сёгун»");
+
+    const sensei = resolvePersonaPrompt({
+      preset: "calm-sensei",
+      customPersonaPrompt: "Focus on API ergonomics.",
+      language: "en",
+    });
+    expect(sensei).toContain("Calm Sensei");
+    expect(sensei).toContain("Focus on API ergonomics.");
+
+    const neutral = resolvePersonaPrompt({
+      preset: "neutral-engineer",
+      customPersonaPrompt: "",
+      language: "en",
+    });
+    expect(neutral).toContain("Neutral Engineer");
+    expect(neutral).toContain("no samurai imagery");
+
+    const custom = resolvePersonaPrompt({
+      preset: "custom",
+      customPersonaPrompt: "Reply in three bullet points max.",
+      language: "en",
+    });
+    expect(custom).toContain("Reply in three bullet points max.");
+    expect(custom).toContain("Makoto");
   });
 
   it("uses per-prompt random nonce delimiters so literal closing tags in PR content cannot break out (F-08)", () => {
@@ -167,19 +219,19 @@ describe("rules loader & prompt builder", () => {
     const rules = loadReviewRules({ castframePath: null, files: pr.files, repoGuidance: [] });
     const built1 = buildReviewPrompt({
       pr,
-      config: { persona: "Direct", maxDiffBytes: 16384 },
+      config: { personaPreset: "neutral-engineer", customPersonaPrompt: "", maxDiffBytes: 16384 },
       language: "en",
       rules,
-      botSlug: "review-bot",
+      botSlug: "pr-samurai",
       triggerAuthor: "mallory",
       triggerText: "review",
     });
     const built2 = buildReviewPrompt({
       pr,
-      config: { persona: "Direct", maxDiffBytes: 16384 },
+      config: { personaPreset: "neutral-engineer", customPersonaPrompt: "", maxDiffBytes: 16384 },
       language: "en",
       rules,
-      botSlug: "review-bot",
+      botSlug: "pr-samurai",
       triggerAuthor: "mallory",
       triggerText: "review",
     });

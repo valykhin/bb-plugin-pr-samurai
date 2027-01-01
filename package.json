@@ -1,7 +1,7 @@
 {
-  "name": "bb-plugin-pr-reviewer",
+  "name": "bb-plugin-pr-samurai",
   "version": "0.1.0",
-  "description": "Conversational, read-only GitHub PR reviewer plugin for bb using GitHub App or gh CLI.",
+  "description": "PR Samurai — Bushido-guided, conversational, read-only GitHub PR reviewer plugin for bb using GitHub App or gh CLI.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -10,8 +10,8 @@
     "bbPluginSdk": ">=0.6.255"
   },
   "bb": {
-    "name": "PR Reviewer",
-    "description": "Conversational, read-only GitHub PR reviewer with inline diff comments, GitHub App verdicts, and configurable persona.",
+    "name": "PR Samurai",
+    "description": "Conversational, read-only GitHub PR reviewer guided by the Bushido code — inline diff comments, GitHub App verdicts, and configurable persona presets.",
     "server": "./server.ts",
     "skills": ["skills"],
     "branding": {

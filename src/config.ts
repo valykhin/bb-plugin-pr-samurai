@@ -1,14 +1,9 @@
 import { z } from "zod";
 import type { PluginSettingDescriptor, PluginSettingsValues } from "@get-bb/plugin-sdk";
-import type { AuthMode, ReviewLanguageSetting } from "./types.ts";
+import { PLUGIN_IDENTITY } from "./identity.ts";
+import type { AuthMode, PersonaPreset, ReviewLanguageSetting } from "./types.ts";
 
-export const DEFAULT_PERSONA = [
-  "You are a pragmatic, friendly senior staff engineer reviewing a teammate's pull request.",
-  "Communicate directly and constructively: explain concrete scenarios and impact, acknowledge good trade-offs, and engage honestly when the author pushes back or asks a question.",
-  "Avoid nitpicking style preferences that have no rule behind them.",
-].join(" ");
-
-export const DEFAULT_TRIGGER_PATTERNS = "@bot";
+export const DEFAULT_TRIGGER_PATTERNS = `@${PLUGIN_IDENTITY.defaultHandle}\n@bot`;
 
 export const SETTINGS_DESCRIPTORS = {
   authMode: {
@@ -54,7 +49,7 @@ export const SETTINGS_DESCRIPTORS = {
     type: "string",
     label: "Bot login / mention handle (optional)",
     description:
-      "Optional handle without @ or [bot] (e.g. my-review-bot). Auto-discovered from GitHub App slug or gh CLI user when empty.",
+      "Optional handle without @ or [bot] (e.g. pr-samurai). Auto-discovered from GitHub App slug or gh CLI user when empty.",
     default: "",
   },
   pollingEnabled: {
@@ -107,7 +102,7 @@ export const SETTINGS_DESCRIPTORS = {
     type: "string",
     label: "Trigger patterns",
     description:
-      "One pattern per line. Use @bot for the resolved bot handle, plain text for case-insensitive matching, or /regex/flags for regular expressions.",
+      "One pattern per line. Supports @pr-samurai, @bot (resolved bot handle), custom @aliases, plain text (case-insensitive), or /regex/flags.",
     experimental_multiline: true,
     default: DEFAULT_TRIGGER_PATTERNS,
   },
@@ -118,14 +113,30 @@ export const SETTINGS_DESCRIPTORS = {
       "When enabled, non-draft open PRs authored by allowedAuthors are reviewed once per new head SHA even without an explicit comment trigger.",
     default: false,
   },
-  persona: {
-    type: "string",
-    label: "Reviewer persona & communication style",
+  personaPreset: {
+    type: "select",
+    label: "Reviewer persona preset",
     description:
-      "Instructions defining the reviewer's voice, tone, and conversational style.",
+      "Choose PR Samurai's voice while preserving the Bushido evidence-based review code.",
+    options: ["shogun-samurai", "calm-sensei", "neutral-engineer", "custom"],
+    experimental_optionLabels: {
+      "shogun-samurai": "Shogun Samurai (default — noble gatekeeper of main)",
+      "calm-sensei": "Calm Sensei (restrained senior mentor)",
+      "neutral-engineer": "Neutral Engineer (plain staff-engineer prose)",
+      custom: "Custom (use Custom persona prompt)",
+    },
+    default: "shogun-samurai",
+  },
+  customPersonaPrompt: {
+    type: "string",
+    label: "Custom persona prompt (optional)",
+    description:
+      "Additional communication-style instructions appended to the selected preset (or replacing the preset voice when personaPreset is 'custom').",
     experimental_multiline: true,
-    experimental_schema: z.string().max(4096, "Persona must be at most 4096 characters"),
-    default: DEFAULT_PERSONA,
+    experimental_schema: z
+      .string()
+      .max(4096, "Custom persona prompt must be at most 4096 characters"),
+    default: "",
   },
   reviewLanguage: {
     type: "select",
@@ -144,7 +155,7 @@ export const SETTINGS_DESCRIPTORS = {
     type: "project",
     label: "BB project for reviewer threads",
     description:
-      "BB project where isolated hidden reviewer threads are spawned. Falls back to the first available BB project when empty.",
+      "BB project where isolated hidden reviewer threads are spawned. Defaults to bb's Personal project when available, or the first project.",
   },
   providerId: {
     type: "string",
@@ -220,7 +231,8 @@ export interface ResolvedConfig {
   allowedAuthors: string[];
   triggerPatterns: string[];
   reviewOnOpen: boolean;
-  persona: string;
+  personaPreset: PersonaPreset;
+  customPersonaPrompt: string;
   reviewLanguage: ReviewLanguageSetting;
   projectId: string | null;
   providerId: string | null;
@@ -260,6 +272,18 @@ export function parseLines(raw: string | undefined): string[] {
   return out;
 }
 
+function parsePersonaPreset(raw: string | undefined): PersonaPreset {
+  if (
+    raw === "shogun-samurai" ||
+    raw === "calm-sensei" ||
+    raw === "neutral-engineer" ||
+    raw === "custom"
+  ) {
+    return raw;
+  }
+  return "shogun-samurai";
+}
+
 export function resolveConfig(raw: RawPluginSettings): ResolvedConfig {
   const authMode: AuthMode = raw.authMode === "gh-cli" ? "gh-cli" : "github-app";
   const reviewLanguage: ReviewLanguageSetting =
@@ -279,9 +303,11 @@ export function resolveConfig(raw: RawPluginSettings): ResolvedConfig {
     includeRepos: parseList(raw.includeRepos).map((r) => r.toLowerCase()),
     ignoreRepos: parseList(raw.ignoreRepos).map((r) => r.toLowerCase()),
     allowedAuthors: parseList(raw.allowedAuthors).map((a) => a.replace(/^@/, "").toLowerCase()),
-    triggerPatterns: triggerPatterns.length > 0 ? triggerPatterns : [DEFAULT_TRIGGER_PATTERNS],
+    triggerPatterns:
+      triggerPatterns.length > 0 ? triggerPatterns : parseLines(DEFAULT_TRIGGER_PATTERNS),
     reviewOnOpen: Boolean(raw.reviewOnOpen),
-    persona: raw.persona.trim() || DEFAULT_PERSONA,
+    personaPreset: parsePersonaPreset(raw.personaPreset),
+    customPersonaPrompt: raw.customPersonaPrompt.trim(),
     reviewLanguage,
     projectId: raw.projectId?.trim() || null,
     providerId: raw.providerId.trim() || null,

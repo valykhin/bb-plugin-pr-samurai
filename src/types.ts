@@ -1,6 +1,7 @@
 export type AuthMode = "github-app" | "gh-cli";
 export type ReviewLanguageSetting = "auto" | "en" | "ru";
 export type ResolvedReviewLanguage = "en" | "ru";
+export type PersonaPreset = "shogun-samurai" | "calm-sensei" | "neutral-engineer" | "custom";
 export type ReviewVerdict = "can_merge" | "needs_changes" | "blocked" | "comment_only";
 export type GitHubReviewEvent = "APPROVE" | "REQUEST_CHANGES" | "COMMENT";
 export type DiffSide = "LEFT" | "RIGHT";

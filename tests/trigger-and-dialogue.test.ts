@@ -74,11 +74,16 @@ describe("fail-closed author policy & trigger matching", () => {
     ).toBe(true);
   });
 
-  it("matches @bot mentions, custom phrases, and regexes safely without crashing on bad regex", () => {
+  it("matches @pr-samurai, @bot mentions, custom handles, phrases, and regexes safely without crashing on bad regex", () => {
     expect(matchesTrigger("Hey @my-bot please check auth", ["@bot"], "my-bot").matched).toBe(true);
     expect(matchesTrigger("@my-bot[bot] look at line 10", ["@bot"], "my-bot").matched).toBe(true);
     // Mention boundary prevents matching @my-bot-other
     expect(matchesTrigger("cc @my-bot-other", ["@bot"], "my-bot").matched).toBe(false);
+
+    // Explicit @pr-samurai handle matches case-insensitively with mention boundaries
+    expect(matchesTrigger("@PR-Samurai проверь дифф", ["@pr-samurai"], "other-app").matched).toBe(true);
+    expect(matchesTrigger("@pr-samurai[bot] check this", ["@pr-samurai"], "other-app").matched).toBe(true);
+    expect(matchesTrigger("cc @pr-samurai-clone", ["@pr-samurai"], "other-app").matched).toBe(false);
 
     expect(matchesTrigger("Please check this PR", ["/[unclosed", "/check this/i"], "my-bot").matched).toBe(
       true,
@@ -108,7 +113,7 @@ describe("fail-closed author policy & trigger matching", () => {
           author: "alice",
           authorType: "User",
           state: "COMMENTED",
-          body: "Review body\n<!-- bb-pr-reviewer:sha=1111111111111111111111111111111111111111:verdict=needs_changes -->",
+          body: "Review body\n<!-- bb-pr-samurai:sha=1111111111111111111111111111111111111111:verdict=needs_changes -->",
           commitId: "1111111111111111111111111111111111111111",
           submittedAt: "2026-01-01T10:00:00Z",
         },
@@ -120,7 +125,7 @@ describe("fail-closed author policy & trigger matching", () => {
           kind: "review",
           author: "alice",
           authorType: "User",
-          body: "**[limited]** Check null\n<!-- bb-pr-reviewer:inline -->",
+          body: "**[limited]** Check null\n<!-- bb-pr-samurai:inline -->",
           createdAt: "2026-01-01T10:00:01Z",
           updatedAt: "2026-01-01T10:00:01Z",
           path: "src/cache.ts",

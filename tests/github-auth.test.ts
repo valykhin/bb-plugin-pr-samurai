@@ -47,7 +47,7 @@ describe("GitHub App JWT & private key loading", () => {
   });
 
   it("loads a PEM key from a local file and rejects malformed PEM without leaking content", () => {
-    const dir = mkdtempSync(join(tmpdir(), "bb-pr-reviewer-test-"));
+    const dir = mkdtempSync(join(tmpdir(), "bb-pr-samurai-test-"));
     tempDirs.push(dir);
     const keyFile = join(dir, "app.pem");
     writeFileSync(keyFile, privateKey, "utf8");

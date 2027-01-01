@@ -1,0 +1,22 @@
+---
+name: pr-samurai
+description: Run, test, or inspect the PR Samurai bb plugin for Bushido-guided, conversational, read-only GitHub PR reviews with inline diff comments.
+---
+
+# PR Samurai plugin
+
+Use `bb pr-samurai` to run on-demand GitHub PR reviews, trigger a poll pass, verify GitHub App or `gh` CLI authentication, or check recent review runs.
+
+## Commands
+
+- `bb pr-samurai test-auth [--json]` — verify GitHub App JWT/installations or `gh` CLI authentication without posting to GitHub.
+- `bb pr-samurai status [--json]` — show auth mode, polling readiness, fail-closed `allowedAuthors` state, persona preset, active concurrency, and recent runs.
+- `bb pr-samurai poll [--dry-run] [--json]` — run one immediate polling pass across configured owners/repos. Still enforces `allowedAuthors` fail-closed policy.
+- `bb pr-samurai review <PR_URL|owner/repo#number> [--dry-run] [--focus "<text>"] [--language auto|en|ru] [--json]` — run an isolated read-only review on a single pull request.
+
+## Operating constraints
+
+- **Strictly read-only**: reviews inspect the PR diff, metadata, conversation, and `AGENTS.md`/`CLAUDE.md` fetched via GitHub API at `headSha`. Untrusted PR code is never executed. Prefer bb's Personal project or a dedicated empty/scratch project for `projectId` to keep reviewer threads isolated from local code repositories.
+- **Fail-closed polling**: scheduled polling and `poll` refuse to review PRs while `allowedAuthors` is empty so external commenters on public repositories cannot consume model quota.
+- **GitHub App vs `gh` CLI**: GitHub App mode publishes real `APPROVE`, `REQUEST_CHANGES`, and `COMMENT` statuses as `<app>[bot]`. `gh` CLI fallback publishes `COMMENT`.
+- **Safe defaults**: `pollingEnabled` defaults to `false`; configure credentials and `allowedAuthors` before enabling scheduled polling.

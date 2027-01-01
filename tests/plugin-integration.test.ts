@@ -35,7 +35,7 @@ function makeMockGitHubClient(
   options?: { mode?: AuthMode; botSlug?: string; updatedAt?: string; counters?: MockClientCounters },
 ): GitHubClient {
   const mode = options?.mode ?? "github-app";
-  const botSlug = options?.botSlug ?? "review-bot";
+  const botSlug = options?.botSlug ?? "pr-samurai";
   const updatedAt = options?.updatedAt ?? "2026-01-01T12:00:00Z";
   const counters = options?.counters ?? { getCommentsCalls: 0, getContextCalls: 0 };
 
@@ -153,7 +153,7 @@ describe("bb plugin integration", () => {
           kind: "issue",
           author: "alice",
           authorType: "User",
-          body: "@review-bot please review this fix",
+          body: "@pr-samurai please review this fix",
           createdAt: "2026-01-01T11:00:00Z",
           updatedAt: "2026-01-01T11:00:00Z",
         },
@@ -185,7 +185,7 @@ describe("bb plugin integration", () => {
     });
 
     const { bb, harness } = createFakePluginHost({
-      pluginId: "pr-reviewer",
+      pluginId: "pr-samurai",
       settings: {
         authMode: "github-app",
         appId: "12345",
@@ -286,6 +286,7 @@ describe("bb plugin integration", () => {
     expect(statusRes.exitCode).toBe(0);
     const statusJson = JSON.parse(statusRes.stdout);
     expect(statusJson.failClosedSafe).toBe(true);
+    expect(statusJson.personaPreset).toBe("shogun-samurai");
     expect(statusJson.recentRuns).toHaveLength(1);
 
     const dryRes = await harness.behavior.runCli([
@@ -345,7 +346,7 @@ describe("bb plugin integration", () => {
 
     let capturedPrompt = "";
     const { bb, harness } = createFakePluginHost({
-      pluginId: "pr-reviewer",
+      pluginId: "pr-samurai",
       settings: {
         authMode: "gh-cli",
         owners: "alice",
@@ -392,8 +393,9 @@ describe("bb plugin integration", () => {
     expect(JSON.parse(pollRes.stdout).reviewsTriggered).toBe(1);
     expect(submitted).toHaveLength(1);
     expect(submitted[0]!.event).toBe("COMMENT");
-    // F-02: bare "@alice" mention on a Russian PR falls back to Russian!
+    // F-02: bare "@alice" mention on a Russian PR falls back to Russian with Shogun honorific!
     expect(capturedPrompt).toContain("natural Russian");
+    expect(capturedPrompt).toContain("Сёгун");
 
     // F-02 hardening: --focus in Russian on an English PR switches review language to Russian
     const enPr: PullRequestContext = {
@@ -404,7 +406,7 @@ describe("bb plugin integration", () => {
     };
     const enClient = makeMockGitHubClient(enPr, [], { mode: "gh-cli", botSlug: "alice" });
     const { bb: bb2, harness: harness2 } = createFakePluginHost({
-      pluginId: "pr-reviewer",
+      pluginId: "pr-samurai",
       settings: { authMode: "gh-cli", owners: "alice", allowedAuthors: "alice", reviewLanguage: "auto" },
       sdk: {
         projects: { list: async () => [{ id: "proj_1", name: "Personal", kind: "personal" } as never] },
@@ -467,7 +469,7 @@ describe("bb plugin integration", () => {
     };
 
     const { bb, harness } = createFakePluginHost({
-      pluginId: "pr-reviewer",
+      pluginId: "pr-samurai",
       settings: {
         authMode: "gh-cli",
         owners: "acme",

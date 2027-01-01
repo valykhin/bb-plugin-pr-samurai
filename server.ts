@@ -166,7 +166,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
     bb.cli.register(
       defineCli({
         name: PLUGIN_IDENTITY.cliName,
-        summary: "Conversational, read-only GitHub PR reviewer with inline diff comments",
+        summary: "PR Samurai — Bushido-guided, conversational, read-only GitHub PR reviewer",
         commands: {
           review: cliCommand({
             summary: "Review a GitHub PR by URL or owner/repo#number",
@@ -337,6 +337,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 allowedAuthorsCount: config.allowedAuthors.length,
                 failClosedSafe: config.allowedAuthors.length > 0,
                 reviewOnOpen: config.reviewOnOpen,
+                personaPreset: config.personaPreset,
                 reviewLanguage: config.reviewLanguage,
                 castframeConfigured: Boolean(config.castframePath),
                 maxConcurrency: config.maxConcurrency,
@@ -357,6 +358,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 `Polling: ${config.pollingEnabled ? `enabled (every ${config.pollIntervalMinutes}m)` : "disabled"}`,
                 `Owners: ${config.owners.length > 0 ? config.owners.join(", ") : "(none)"}`,
                 `Allowed authors: ${config.allowedAuthors.length > 0 ? config.allowedAuthors.join(", ") : "(empty — fail-closed)"}`,
+                `Persona preset: ${config.personaPreset} (language: ${config.reviewLanguage})`,
                 `Active reviews: ${runner.activeReviews}/${config.maxConcurrency}`,
                 `Last poll: ${meta.lastPollAt ?? "never"}`,
               ];

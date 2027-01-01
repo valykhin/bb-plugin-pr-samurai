@@ -10,6 +10,7 @@ import type {
 } from "./types.ts";
 
 const REGEX_LITERAL_RE = /^\/(.+)\/([dgimsuvy]*)$/;
+const HANDLE_PATTERN_RE = /^@([A-Za-z0-9_-]+)(?:\[bot\])?$/i;
 const CYRILLIC_RE = /[\u0400-\u04FF]/g;
 const LATIN_RE = /[A-Za-z]/g;
 const MENTION_STRIP_RE = /(?:^|(?<=\s))@[A-Za-z0-9_-]+(?:\[bot\])?/gi;
@@ -152,6 +153,20 @@ export function matchesTrigger(
       );
       if (mentionRe.test(text)) {
         return { matched: true, pattern: `@${cleanSlug}` };
+      }
+      continue;
+    }
+
+    const handleMatch = HANDLE_PATTERN_RE.exec(pattern);
+    if (handleMatch) {
+      const handle = handleMatch[1]!;
+      const escaped = escapeRegExp(handle);
+      const mentionRe = new RegExp(
+        `(?:^|[^A-Za-z0-9_-])@${escaped}(?:\\[bot\\])?(?![A-Za-z0-9_-])`,
+        "i",
+      );
+      if (mentionRe.test(text)) {
+        return { matched: true, pattern: `@${handle}` };
       }
       continue;
     }
