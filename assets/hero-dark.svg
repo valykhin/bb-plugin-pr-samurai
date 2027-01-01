@@ -19,7 +19,7 @@
 
   <!-- Title & positioning -->
   <text x="260" y="92" fill="#F6F3EC" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="44" font-weight="700" letter-spacing="-0.03em">PR Samurai</text>
-  <text x="262" y="126" fill="#C7C1B7" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="400">Conversational, read-only GitHub PR reviewer for bb — no webhooks, fail-closed.</text>
+  <text x="262" y="126" fill="#C7C1B7" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="400">Read-only GitHub PR reviewer for bb — no webhooks, fail-closed.</text>
 
   <line x1="262" y1="146" x2="780" y2="146" stroke="#272C32" stroke-width="1"/>
   <text x="262" y="172" fill="#E85D55" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="600" letter-spacing="0.08em">GI  ·  MAKOTO  ·  YU  ·  REI  ·  MEIYO</text>

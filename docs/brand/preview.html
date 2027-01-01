@@ -23,6 +23,31 @@
     --font-family-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     --font-family-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
+    --font-size-xs: 0.75rem;
+    --font-size-sm: 0.875rem;
+    --font-size-base: 1rem;
+    --font-size-lg: 1.25rem;
+    --font-size-xl: 1.75rem;
+    --font-size-2xl: 2.5rem;
+
+    --font-weight-regular: 400;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+
+    --font-line-height-tight: 1.15;
+    --font-line-height-snug: 1.3;
+    --font-line-height-normal: 1.55;
+    --font-line-height-relaxed: 1.65;
+
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-12: 3rem;
+
     --radius-sm: 0.375rem;
     --radius-md: 0.625rem;
     --radius-lg: 0.875rem;
@@ -83,6 +108,11 @@
     display: flex;
     align-items: center;
     gap: 14px;
+    min-width: 0;
+  }
+
+  .brand-lockup > div {
+    min-width: 0;
   }
 
   .kamon-badge {
@@ -232,6 +262,7 @@
     border: 1px solid var(--color-border-subtle);
     border-radius: var(--radius-lg);
     padding: 16px;
+    min-width: 0;
   }
 
   .icon-sizes {
@@ -267,11 +298,23 @@
 
   .type-row {
     display: grid;
-    grid-template-columns: 110px 1fr;
+    grid-template-columns: 110px minmax(0, 1fr);
     align-items: baseline;
     gap: 12px;
     padding: 8px 0;
     border-bottom: 1px solid var(--color-border-subtle);
+    overflow-wrap: anywhere;
+  }
+
+  .type-row > * {
+    min-width: 0;
+  }
+
+  @media (max-width: 520px) {
+    .type-row {
+      grid-template-columns: 1fr;
+      gap: 4px;
+    }
   }
 
   .type-row:last-child { border-bottom: none; }
@@ -436,7 +479,7 @@
         <path d="M30 11C30 22 20 31 0 31" stroke="#B82923" stroke-width="3.5" stroke-linecap="round"/>
       </g>
       <text x="260" y="92" fill="#111315" font-family="Inter,system-ui,sans-serif" font-size="44" font-weight="700" letter-spacing="-0.03em">PR Samurai</text>
-      <text x="262" y="126" fill="#544F49" font-family="Inter,system-ui,sans-serif" font-size="18">Conversational, read-only GitHub PR reviewer for bb — no webhooks, fail-closed.</text>
+      <text x="262" y="126" fill="#544F49" font-family="Inter,system-ui,sans-serif" font-size="16">Read-only GitHub PR reviewer for bb — no webhooks, fail-closed.</text>
       <line x1="262" y1="146" x2="780" y2="146" stroke="#E3DDD0"/>
       <text x="262" y="172" fill="#B82923" font-family="JetBrains Mono,monospace" font-size="13" font-weight="600" letter-spacing="0.08em">GI  ·  MAKOTO  ·  YU  ·  REI  ·  MEIYO</text>
       <g transform="translate(868, 110)">
@@ -462,7 +505,7 @@
         <path d="M30 11C30 22 20 31 0 31" stroke="#E85D55" stroke-width="3.5" stroke-linecap="round"/>
       </g>
       <text x="260" y="92" fill="#F6F3EC" font-family="Inter,system-ui,sans-serif" font-size="44" font-weight="700" letter-spacing="-0.03em">PR Samurai</text>
-      <text x="262" y="126" fill="#C7C1B7" font-family="Inter,system-ui,sans-serif" font-size="18">Conversational, read-only GitHub PR reviewer for bb — no webhooks, fail-closed.</text>
+      <text x="262" y="126" fill="#C7C1B7" font-family="Inter,system-ui,sans-serif" font-size="16">Read-only GitHub PR reviewer for bb — no webhooks, fail-closed.</text>
       <line x1="262" y1="146" x2="780" y2="146" stroke="#272C32"/>
       <text x="262" y="172" fill="#E85D55" font-family="JetBrains Mono,monospace" font-size="13" font-weight="600" letter-spacing="0.08em">GI  ·  MAKOTO  ·  YU  ·  REI  ·  MEIYO</text>
       <g transform="translate(868, 110)">
@@ -501,9 +544,9 @@
     <div class="panel">
       <div class="token-tag">Typography scale (tokens.json -> font.size.*)</div>
       <div class="type-scale">
-        <div class="type-row"><span class="token-tag">font.size.xl</span><span style="font-size:1.5rem;font-weight:700;letter-spacing:-0.02em;line-height:1.15">Guarding the gates of main</span></div>
-        <div class="type-row"><span class="token-tag">font.size.base</span><span style="font-size:1rem">Evidence-backed findings with exact file:line scenarios.</span></div>
-        <div class="type-row"><span class="token-tag">font.family.mono</span><span style="font-family:var(--font-family-mono);font-size:0.82rem;color:var(--color-text-muted)">HEAD: f6cec76 · src/github-client.ts:665</span></div>
+        <div class="type-row"><span class="token-tag">font.size.xl</span><span style="font-size:var(--font-size-xl);font-weight:var(--font-weight-bold);letter-spacing:-0.02em;line-height:var(--font-line-height-tight)">Guarding the gates of main</span></div>
+        <div class="type-row"><span class="token-tag">font.size.base</span><span style="font-size:var(--font-size-base)">Evidence-backed findings with exact file:line scenarios.</span></div>
+        <div class="type-row"><span class="token-tag">font.family.mono</span><span style="font-family:var(--font-family-mono);font-size:var(--font-size-sm);color:var(--color-text-muted)">HEAD: f6cec76 · src/github-client.ts:665</span></div>
       </div>
     </div>
   </div>

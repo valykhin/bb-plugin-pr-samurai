@@ -29,7 +29,7 @@
 
 ### What a review dialogue looks like
 
-*(Illustrative PR conversation transcript showing inline hunk feedback, pushback, and follow-up re-review.)*
+*(Illustrative PR conversation transcript showing inline hunk feedback, a follow-up fix commit, and final approval.)*
 
 > **@author** on PR `#42`:
 > `@pr-samurai проверь обработку кэша токена, пожалуйста.`
