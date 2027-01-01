@@ -51,6 +51,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
     let cachedClientKey = "";
     let cachedClient: GitHubClient | null = null;
     let pollInProgress = false;
+    let lastSkipWarnReason = "";
 
     function clientFingerprint(config: ResolvedConfig): string {
       const keyHash = config.privateKeyPem
@@ -459,17 +460,22 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
 
       const issues = validateConfigForPolling(config);
       if (issues.length > 0) {
-        bb.log.warn(`Scheduled poll skipped: ${issues.join("; ")}`);
+        const reason = issues.join("; ");
+        if (reason !== lastSkipWarnReason) {
+          bb.log.warn(`Scheduled poll paused (fail-closed): ${reason}`);
+          lastSkipWarnReason = reason;
+        }
         await store.recordPollSummary({
           at: new Date().toISOString(),
           reposScanned: 0,
           prsChecked: 0,
           reviewsTriggered: 0,
-          skippedReason: issues.join("; "),
+          skippedReason: reason,
           errors: [],
         });
         return;
       }
+      lastSkipWarnReason = "";
 
       pollInProgress = true;
       try {

@@ -225,7 +225,8 @@ describe("rules loader & prompt builder", () => {
     // resolveConfig defaults for blank triggerPatterns and unknown personaPreset
     const rawDefaults = {
       authMode: "github-app",
-      pollingEnabled: false,
+      pollingEnabled: true,
+      pollIntervalMinutes: 2,
       repositories: "",
       allowedAuthors: "",
       triggerPatterns: "   \n  ",
@@ -457,6 +458,7 @@ describe("rules loader & prompt builder", () => {
     const baseRaw: RawPluginSettings = {
       authMode: "gh-cli",
       pollingEnabled: true,
+      pollIntervalMinutes: 5,
       repositories: "acme\nother/lib\n-acme/noisy",
       allowedAuthors: "@, @@@,   ",
       triggerPatterns: "@pr-samurai",

@@ -167,7 +167,7 @@ bb plugin config pr-samurai set pollingEnabled true
 
 | Boundary | What PR Samurai does |
 |---|---|
-| **Fail-closed polling** | `pollingEnabled` defaults to `false`. While `allowedAuthors` is empty, scheduled polling and `bb pr-samurai poll` refuse to trigger reviews so external commenters on public repos cannot consume quota. |
+| **Fail-closed polling** | Automatic polling is enabled by default, but refuses to run reviews while GitHub auth, `repositories`, or `allowedAuthors` are empty so external commenters on public repos cannot consume quota. |
 | **Strictly read-only** | Fetches PR metadata, diffs, comments, and reviews at the exact 40-char `headSha`, and reads `AGENTS.md`/`CLAUDE.md` from the trusted `baseSha`. Never clones, checks out, or executes PR code. |
 | **Untrusted-data framing** | All PR titles, bodies, comments, diffs, and repo guidance files are wrapped in per-prompt random nonce tags (`<untrusted-pr-*-<nonce>>`). |
 | **Isolated bb threads** | Spawns hidden bb threads (`visibility: "hidden"`, `parentNotifications: "off"`), defaults to bb's Personal project when `projectId` is unset, and archives + stops every worker thread in `finally`. |
@@ -198,7 +198,7 @@ bb plugin config pr-samurai set pollingEnabled true
 | Setting | Default | Notes |
 |---|---|---|
 | `authMode` | `github-app` | `github-app` (1-click setup in **GitHub Connection** card; `APPROVE`/`REQUEST_CHANGES`/`COMMENT`) or `gh-cli` (`COMMENT`). |
-| `pollingEnabled` | `false` | Scheduled polling toggle (runs every 2 minutes when enabled). |
+| `pollingEnabled` / `pollIntervalMinutes` | `true` / `2` | Automatic PR polling toggle and interval (`1`–`60` minutes; stays fail-closed until `repositories` and `allowedAuthors` are set). |
 | `repositories` | `""` | Unified list: `owner` (all repos), `owner/repo` (specific repo), or `-owner/repo` (exclude). |
 | `allowedAuthors` | `""` | Required for polling (fail-closed); comma/newline-separated GitHub usernames. |
 | `reviewOnOpen` | `false` | Auto-review non-draft PRs by `allowedAuthors` once per new `headSha`. |

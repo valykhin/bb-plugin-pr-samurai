@@ -20,4 +20,4 @@ Use `bb pr-samurai` to run on-demand GitHub PR reviews, trigger a poll pass, ver
 - **Strictly read-only**: reviews inspect the PR diff, metadata, and conversation at `headSha`, plus `AGENTS.md`/`CLAUDE.md` fetched from the trusted `baseSha`. Untrusted PR code is never executed. Prefer bb's Personal project or a dedicated empty/scratch project for `projectId` to keep reviewer threads isolated from local code repositories.
 - **Fail-closed polling**: scheduled polling and `poll` refuse to review PRs while `allowedAuthors` is empty so external commenters on public repositories cannot consume model quota.
 - **GitHub App vs `gh` CLI**: GitHub App mode publishes real `APPROVE`, `REQUEST_CHANGES`, and `COMMENT` statuses as `<app>[bot]`. `gh` CLI fallback publishes `COMMENT`.
-- **Safe defaults**: `pollingEnabled` defaults to `false`; configure credentials and `allowedAuthors` before enabling scheduled polling.
+- **Safe defaults**: automatic polling is enabled by default (`pollIntervalMinutes: 2`), but stays strictly fail-closed until GitHub credentials, `repositories`, and `allowedAuthors` are configured.

@@ -42,8 +42,15 @@ export const SETTINGS_DESCRIPTORS = {
     type: "boolean",
     label: "Enable automatic PR polling",
     description:
-      "Check open PRs every 2 minutes. Keep off until GitHub auth, repositories, and allowedAuthors are configured.",
-    default: false,
+      "Automatically watch open PRs in the configured repositories (stays fail-closed until GitHub auth, repositories, and allowedAuthors are set).",
+    default: true,
+  },
+  pollIntervalMinutes: {
+    type: "number",
+    label: "Poll interval (minutes)",
+    description: "How often to check open PRs for new triggers (1–60 minutes).",
+    experimental_schema: z.number().int().min(1).max(60),
+    default: DEFAULT_POLL_INTERVAL_MINUTES,
   },
   repositories: {
     type: "string",
@@ -273,7 +280,7 @@ export function resolveConfig(
     privateKeyPem: "",
     botLogin: (githubApp?.slug ?? "").trim().replace(/^@/, "").replace(/\[bot\]$/i, ""),
     pollingEnabled: Boolean(raw.pollingEnabled),
-    pollIntervalMinutes: DEFAULT_POLL_INTERVAL_MINUTES,
+    pollIntervalMinutes: clampInt(raw.pollIntervalMinutes, 1, 60, DEFAULT_POLL_INTERVAL_MINUTES),
     owners,
     includeRepos,
     ignoreRepos,
@@ -294,6 +301,11 @@ export function resolveConfig(
     maxDiffBytes: DEFAULT_MAX_DIFF_BYTES,
     autoArchiveThreads: true,
   };
+}
+
+function clampInt(value: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.trunc(value)));
 }
 
 export function validateConfigForPolling(config: ResolvedConfig): string[] {
