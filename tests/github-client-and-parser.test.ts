@@ -471,4 +471,86 @@ describe("GitHub client adapters & review parser", () => {
       ),
     ).toBe(false);
   });
+
+  it("renders 5-axis summary, severity-sorted findings table, earlier comments, missing tests, recommendations, and collapsible Coverage", () => {
+    const raw = [
+      "```json",
+      JSON.stringify({
+        verdict: "blocked",
+        reply: "@alice, основа крепкая, но, как мастер не выпустит клинок с трещиной, этот PR нельзя вливать до фикса auth.",
+        summary: "",
+        fiveAxisSummary: [
+          { axis: "1. Архитектура и границы", state: "ok", takeaway: "Модули разделены чисто." },
+          { axis: "2. Переиспользование кода", state: "ok", takeaway: "Дублирования нет." },
+          { axis: "3. Анти-оверинжиниринг (KISS)", state: "recommendations", takeaway: "Можно упростить хелпер." },
+          { axis: "4. Лучшие практики", state: "findings", takeaway: "Утечка токена в лог." },
+          { axis: "5. Современные примитивы", state: "ok", takeaway: "Используется встроенный node:crypto." },
+        ],
+        generalFindings: [
+          { severity: "blocking", area: "src/auth.ts", body: "Токен логируется в stdout при ошибке." },
+          { severity: "question", area: "Config", body: "Нужен ли таймаут по умолчанию 30s?" },
+        ],
+        inlineComments: [
+          { path: "src/a.ts", line: 2, side: "RIGHT", severity: "cosmetic", body: "Лишний пробел." },
+          { path: "src/a.ts", line: 3, side: "RIGHT", severity: "limited", body: "Не хватает проверки на пустой массив." },
+        ],
+        missingTests: ["tests/auth.test.ts: проверить, что токен не попадает в лог."],
+        recommendations: ["[separate task] Вынести форматирование в общий helper."],
+        earlierComments: [{ item: "src/old.ts:12", state: "resolved", note: "Поправлено в текущем коммите" }],
+        coverage: ["Проверен diff src/a.ts", "Тесты не запускались (read-only)"],
+        followUpQuestions: [],
+      }),
+      "```",
+    ].join("\n");
+
+    const parsed = parseReviewerOutput(raw);
+    expect(parsed.fiveAxisSummary).toHaveLength(5);
+    expect(parsed.missingTests).toHaveLength(1);
+    expect(parsed.recommendations).toHaveLength(1);
+    expect(parsed.earlierComments).toHaveLength(1);
+
+    const diffMap = buildDiffLineMap([
+      {
+        filename: "src/a.ts",
+        status: "modified",
+        additions: 2,
+        deletions: 0,
+        changes: 2,
+        patch: "@@ -1,1 +1,3 @@\n line1\n+line2\n+line3",
+      },
+    ]);
+
+    const formatted = formatReviewForGitHub({
+      parsed,
+      diffLineMap: diffMap,
+      headSha: "1234567890abcdef1234567890abcdef12345678",
+      authMode: "github-app",
+      language: "ru",
+      rulesUsed: ["Castframe code-review", "Castframe engineering-review-axes"],
+      truncatedFiles: [],
+      binaryOrPatchlessFiles: [],
+    });
+
+    expect(formatted.event).toBe("REQUEST_CHANGES");
+    expect(formatted.body).toContain("**Находки:** `blocking`: 1 · `limited`: 1 · `cosmetic`: 1 · `question`: 1");
+    expect(formatted.body).toContain("### Оценка по 5 осям");
+    expect(formatted.body).toContain("| 1. Архитектура и границы | `ok` | Модули разделены чисто. |");
+    expect(formatted.body).toContain("### Находки по критичности");
+    // Ensure severity ordering in rendered findings table: blocking < limited < cosmetic < question
+    const idxBlocking = formatted.body.indexOf("**`blocking`** (критично)");
+    const idxLimited = formatted.body.indexOf("**`limited`** (важно)");
+    const idxCosmetic = formatted.body.indexOf("| `cosmetic` |");
+    const idxQuestion = formatted.body.indexOf("| `question` |");
+    expect(idxBlocking).toBeGreaterThan(-1);
+    expect(idxBlocking).toBeLessThan(idxLimited);
+    expect(idxLimited).toBeLessThan(idxCosmetic);
+    expect(idxCosmetic).toBeLessThan(idxQuestion);
+
+    expect(formatted.body).toContain("### Статус прошлых замечаний");
+    expect(formatted.body).toContain("- src/old.ts:12: **`resolved`** — Поправлено в текущем коммите");
+    expect(formatted.body).toContain("### Недостающие тесты");
+    expect(formatted.body).toContain("### Рекомендации (не блокируют мерж)");
+    expect(formatted.body).toContain("<details>\n<summary>Покрытие (Coverage) · inline: 2</summary>");
+    expect(formatted.body).toContain("</details>");
+  });
 });

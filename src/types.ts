@@ -138,6 +138,26 @@ export interface FallbackInlineComment {
   reason: string;
 }
 
+export type AxisState =
+  | "ok"
+  | "findings"
+  | "recommendations"
+  | "findings + recommendations"
+  | "not applicable"
+  | "not checked";
+
+export interface FiveAxisEntry {
+  axis: string;
+  state: AxisState;
+  takeaway: string;
+}
+
+export interface EarlierCommentStatus {
+  item: string;
+  state: "resolved" | "still open" | "answered";
+  note?: string;
+}
+
 export interface GeneralFinding {
   severity: FindingSeverity;
   area: string;
@@ -148,8 +168,12 @@ export interface ParsedReviewOutput {
   verdict: ReviewVerdict;
   reply: string;
   summary: string;
+  fiveAxisSummary: FiveAxisEntry[];
   generalFindings: GeneralFinding[];
   inlineComments: InlineCommentCandidate[];
+  missingTests: string[];
+  recommendations: string[];
+  earlierComments: EarlierCommentStatus[];
   coverage: string[];
   followUpQuestions: string[];
   rawFallback: boolean;

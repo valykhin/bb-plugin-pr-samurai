@@ -133,7 +133,8 @@ describe("rules loader & prompt builder", () => {
     expect(built.prompt).toMatch(/<untrusted-pr-diff-[0-9a-f]{12}>/);
     expect(built.prompt).toContain("R2 | +export const b = 2;");
     expect(built.prompt).toContain("@alice");
-    expect(built.prompt).toContain("требует совершенствования");
+    expect(built.prompt).toContain("как хорошо закалённый клинок");
+    expect(built.prompt).toContain("initial review");
     expect(built.prompt).toContain("Be crisp and direct.");
     expect(built.prompt).toContain("Russian");
     expect(built.binaryOrPatchlessFiles).toEqual(["assets/icon.png"]);
@@ -152,7 +153,8 @@ describe("rules loader & prompt builder", () => {
       triggerAuthor: "alice",
     });
     expect(ruSamurai).toContain("@alice");
-    expect(ruSamurai).toContain("требует совершенствования");
+    expect(ruSamurai).toContain("как хорошо закалённый клинок");
+    expect(ruSamurai).toContain("NEVER add parenthetical translations");
     expect(ruSamurai).not.toContain("Сёгун");
     expect(ruSamurai).toContain("Gi");
 
@@ -163,7 +165,8 @@ describe("rules loader & prompt builder", () => {
       triggerAuthor: "bob",
     });
     expect(enSamurai).toContain("@bob");
-    expect(enSamurai).toContain("refinement before the gates");
+    expect(enSamurai).toContain("well-tempered steel");
+    expect(enSamurai).toContain("NEVER add parenthetical translations");
     expect(enSamurai).not.toContain("Сёгун");
 
     const sensei = resolvePersonaPrompt({
@@ -350,5 +353,79 @@ describe("rules loader & prompt builder", () => {
     expect(built.prompt).toContain("export const failClosed = true;");
     expect(built.truncatedFiles).not.toContain("src/security.ts");
     expect(built.truncatedFiles).toContain("assets/hero.svg");
+  });
+
+  it("switches between initial 5-axis review mode and follow-up dialogue mode based on prior bot reviews", () => {
+    const basePr: PullRequestContext = {
+      owner: "acme",
+      repo: "app",
+      number: 12,
+      title: "Refactor auth",
+      body: "",
+      author: "alice",
+      state: "open",
+      draft: false,
+      isPrivate: false,
+      headSha: "1234567890abcdef1234567890abcdef12345678",
+      baseSha: "0000000000000000000000000000000000000000",
+      baseRef: "main",
+      headRef: "feat/auth",
+      htmlUrl: "https://github.com/acme/app/pull/12",
+      files: [
+        {
+          filename: "src/auth.ts",
+          status: "modified",
+          additions: 2,
+          deletions: 1,
+          changes: 3,
+          patch: "@@ -1,1 +1,2 @@\n export const ok = true;\n+export const checked = true;",
+        },
+      ],
+      issueComments: [],
+      reviewComments: [],
+      reviews: [],
+      repoGuidance: [],
+    };
+
+    const rules = loadReviewRules({ castframePath: null, files: basePr.files, repoGuidance: [] });
+    const initial = buildReviewPrompt({
+      pr: basePr,
+      config: { personaPreset: "shogun-samurai", customPersonaPrompt: "", maxDiffBytes: 16384 },
+      language: "ru",
+      rules,
+      botSlug: "pr-samurai",
+      triggerAuthor: "alice",
+      triggerText: "@pr-samurai check this",
+    });
+    expect(initial.prompt).toContain("initial review");
+    expect(initial.prompt).toContain("fiveAxisSummary");
+    expect(initial.prompt).toContain("1. Architecture & boundaries");
+
+    const followUpPr: PullRequestContext = {
+      ...basePr,
+      reviews: [
+        {
+          id: 1,
+          author: "pr-samurai[bot]",
+          authorType: "Bot",
+          state: "CHANGES_REQUESTED",
+          body: "Previous review\n<!-- bb-pr-samurai:sha=1234567890abcdef1234567890abcdef12345678:verdict=needs_changes -->",
+          commitId: "1234567890abcdef1234567890abcdef12345678",
+          submittedAt: "2027-01-01T10:00:00Z",
+        },
+      ],
+    };
+    const followUp = buildReviewPrompt({
+      pr: followUpPr,
+      config: { personaPreset: "shogun-samurai", customPersonaPrompt: "", maxDiffBytes: 16384 },
+      language: "ru",
+      rules,
+      botSlug: "pr-samurai",
+      triggerAuthor: "alice",
+      triggerText: "@pr-samurai fixed it, please re-check",
+    });
+    expect(followUp.prompt).toContain("follow-up / dialogue round");
+    expect(followUp.prompt).toContain("earlierComments");
+    expect(followUp.prompt).not.toContain("1. Architecture & boundaries");
   });
 });

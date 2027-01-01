@@ -29,12 +29,37 @@ const generalFindingSchema = z.object({
   body: z.string().min(1),
 });
 
+const fiveAxisEntrySchema = z.object({
+  axis: z.string().min(1),
+  state: z
+    .enum([
+      "ok",
+      "findings",
+      "recommendations",
+      "findings + recommendations",
+      "not applicable",
+      "not checked",
+    ])
+    .default("ok"),
+  takeaway: z.string().min(1),
+});
+
+const earlierCommentStatusSchema = z.object({
+  item: z.string().min(1),
+  state: z.enum(["resolved", "still open", "answered"]).default("resolved"),
+  note: z.string().optional(),
+});
+
 const reviewerJsonSchema = z.object({
   verdict: z.enum(["can_merge", "needs_changes", "blocked", "comment_only"]),
   reply: z.string().default(""),
   summary: z.string().default(""),
+  fiveAxisSummary: z.array(fiveAxisEntrySchema).default([]),
   generalFindings: z.array(generalFindingSchema).default([]),
   inlineComments: z.array(inlineCommentSchema).default([]),
+  missingTests: z.array(z.string()).default([]),
+  recommendations: z.array(z.string()).default([]),
+  earlierComments: z.array(earlierCommentStatusSchema).default([]),
   coverage: z.array(z.string()).default([]),
   followUpQuestions: z.array(z.string()).default([]),
 });
@@ -118,6 +143,11 @@ export function parseReviewerOutput(rawOutput: string): ParsedReviewOutput {
           verdict: checked.data.verdict,
           reply: checked.data.reply.trim(),
           summary: checked.data.summary.trim(),
+          fiveAxisSummary: checked.data.fiveAxisSummary.map((a) => ({
+            axis: a.axis.trim(),
+            state: a.state,
+            takeaway: a.takeaway.trim(),
+          })),
           generalFindings: checked.data.generalFindings.map((f) => ({
             severity: f.severity,
             area: f.area.trim(),
@@ -130,6 +160,13 @@ export function parseReviewerOutput(rawOutput: string): ParsedReviewOutput {
             startLine: c.startLine,
             severity: c.severity,
             body: c.body.trim(),
+          })),
+          missingTests: checked.data.missingTests.map((x) => x.trim()).filter(Boolean),
+          recommendations: checked.data.recommendations.map((x) => x.trim()).filter(Boolean),
+          earlierComments: checked.data.earlierComments.map((e) => ({
+            item: e.item.trim(),
+            state: e.state,
+            note: e.note?.trim() || undefined,
           })),
           coverage: checked.data.coverage.map((x) => x.trim()).filter(Boolean),
           followUpQuestions: checked.data.followUpQuestions.map((x) => x.trim()).filter(Boolean),
@@ -146,8 +183,12 @@ export function parseReviewerOutput(rawOutput: string): ParsedReviewOutput {
     verdict: "comment_only",
     reply: "",
     summary: trimmed,
+    fiveAxisSummary: [],
     generalFindings: [],
     inlineComments: [],
+    missingTests: [],
+    recommendations: [],
+    earlierComments: [],
     coverage: ["Reviewer returned unstructured text; posted as a general COMMENT review."],
     followUpQuestions: [],
     rawFallback: true,
@@ -239,6 +280,21 @@ export function formatReviewForGitHub(options: {
     `**${ru ? "Находки" : "Findings"}:** ${severitySummary}`,
   );
 
+  if (parsed.fiveAxisSummary.length > 0) {
+    lines.push(
+      "",
+      `### ${ru ? "Оценка по 5 осям" : "Five-Axis Summary"}`,
+      "",
+      ru ? "| Ось | Статус | Вывод |" : "| Axis | State | Takeaway |",
+      "|---|---|---|",
+    );
+    for (const axis of parsed.fiveAxisSummary) {
+      lines.push(
+        `| ${escapeTableCell(axis.axis)} | \`${axis.state}\` | ${escapeTableCell(axis.takeaway)} |`,
+      );
+    }
+  }
+
   if (allStructuredFindings.length > 0) {
     lines.push(
       "",
@@ -253,6 +309,32 @@ export function formatReviewForGitHub(options: {
       lines.push(
         `| ${formatSeverityLabel(row.severity, ru)} | ${escapeTableCell(row.location)} | ${escapeTableCell(row.summary)} |`,
       );
+    }
+  }
+
+  if (parsed.earlierComments.length > 0) {
+    lines.push("", `### ${ru ? "Статус прошлых замечаний" : "Earlier Comments"}`, "");
+    for (const ec of parsed.earlierComments) {
+      const note = ec.note ? ` — ${ec.note}` : "";
+      lines.push(`- ${ec.item}: **\`${ec.state}\`**${note}`);
+    }
+  }
+
+  if (parsed.missingTests.length > 0) {
+    lines.push("", `### ${ru ? "Недостающие тесты" : "Missing Tests"}`, "");
+    for (const mt of parsed.missingTests) {
+      lines.push(`- ${mt}`);
+    }
+  }
+
+  if (parsed.recommendations.length > 0) {
+    lines.push(
+      "",
+      `### ${ru ? "Рекомендации (не блокируют мерж)" : "Recommendations (non-blocking)"}`,
+      "",
+    );
+    for (const rec of parsed.recommendations) {
+      lines.push(`- ${rec}`);
     }
   }
 
@@ -315,7 +397,11 @@ export function formatReviewForGitHub(options: {
     );
   }
 
-  lines.push("", `### ${ru ? "Покрытие (Coverage)" : "Coverage"}`, "");
+  const coverageSummaryLabel = ru
+    ? `Покрытие (Coverage)${validInline.length > 0 ? ` · inline: ${validInline.length}` : ""}${truncatedFiles.length > 0 ? ` · усечено файлов: ${truncatedFiles.length}` : ""}`
+    : `Coverage${validInline.length > 0 ? ` · inline: ${validInline.length}` : ""}${truncatedFiles.length > 0 ? ` · truncated files: ${truncatedFiles.length}` : ""}`;
+
+  lines.push("", "<details>", `<summary>${coverageSummaryLabel}</summary>`, "");
   if (coverageItems.length > 0) {
     for (const item of coverageItems) {
       lines.push(`- ${item}`);
@@ -327,6 +413,7 @@ export function formatReviewForGitHub(options: {
         : "- Read-only static diff review (PR code and test suites were not executed).",
     );
   }
+  lines.push("", "</details>");
 
   lines.push("", `<!-- ${PLUGIN_IDENTITY.markerPrefix}:sha=${headSha}:verdict=${parsed.verdict} -->`);
 

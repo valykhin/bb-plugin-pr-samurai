@@ -42,6 +42,7 @@ export function buildReviewPrompt(options: {
     authMode,
     actorLogin: options.actorLogin,
   });
+  const isInitialReview = !dialogueEntries.some((e) => e.role === "reviewer-bot");
   const dialogueText = formatDialogueForPrompt(dialogueEntries);
 
   const { diffText, truncatedFiles, binaryOrPatchlessFiles, includedFilesCount } =
@@ -62,6 +63,11 @@ export function buildReviewPrompt(options: {
     "4. **Conversational dialogue.** Read the PR conversation history carefully. Directly address the author's latest comment, questions, requested focus, or pushback. If the author's pushback is valid, acknowledge it honestly.",
     "5. **Separate inline vs general feedback.** Put line-specific findings in `inlineComments` using the exact `R<n>` (`side: \"RIGHT\"`) or `L<n>` (`side: \"LEFT\"`) line numbers annotated in the diff below. Put overall architectural notes, direct replies to the author, and cross-file observations in `reply` and `summary`.",
     `6. **Language.** ${languageInstruction}`,
+    `7. **Review round mode.** ${
+      isInitialReview
+        ? "This is the **initial review** of this PR. Perform a structured code-review and populate `fiveAxisSummary` across all 5 engineering axes (Architecture & boundaries, Code reuse, Anti-overengineering / KISS, Best practices, Modern native primitives), `missingTests`, and non-blocking `recommendations` (tagged `[this PR]`, `[separate task]`, or `[via ADR]`). Leave `earlierComments` empty."
+        : "This is a **follow-up / dialogue round** (prior bot review exists in Conversation history). Focus on the requester's latest comment/fixes, evaluate earlier findings in `earlierComments` (`resolved` / `still open` / `answered`), and report only NEW findings. Leave `fiveAxisSummary` empty unless the requester explicitly asked for a full 5-axis re-audit."
+    }`,
     "",
     "## Persona & communication style",
     effectivePersona,
@@ -156,8 +162,17 @@ export function buildReviewPrompt(options: {
     JSON.stringify(
       {
         verdict: "can_merge | needs_changes | blocked",
-        reply: "Starts with @<requester> + brief Bushido assessment of the work done + direct response to their comment or focus.",
-        summary: "Concise overall architectural/engineering summary (1 short paragraph or empty if covered by findings).",
+        reply: "Starts with @<requester> + brief Bushido simile assessment of the PR + direct response to their comment or focus.",
+        summary: "Optional concise overall note (leave empty if findings and 5-axis table already cover everything).",
+        fiveAxisSummary: isInitialReview
+          ? [
+              {
+                axis: "1. Architecture & boundaries",
+                state: "ok | findings | recommendations | findings + recommendations | not applicable | not checked",
+                takeaway: "One concise evidence-backed line.",
+              },
+            ]
+          : [],
         generalFindings: [
           {
             severity: "blocking | limited | cosmetic | question",
@@ -175,6 +190,21 @@ export function buildReviewPrompt(options: {
             body: "Concrete issue, scenario/impact, and clear suggestion.",
           },
         ],
+        missingTests: [
+          "Optional concrete missing tests for blocking/limited findings or new behavior (file + assertion).",
+        ],
+        recommendations: [
+          "[this PR] | [separate task] | [via ADR] Optional non-blocking KISS or modern-primitive suggestion.",
+        ],
+        earlierComments: isInitialReview
+          ? []
+          : [
+              {
+                item: "file:line or short description of earlier finding",
+                state: "resolved | still open | answered",
+                note: "Optional brief verification note",
+              },
+            ],
         coverage: [
           "What was checked (e.g. diff files reviewed, rules applied)",
           "What was not checked (e.g. runtime tests not executed in read-only review, omitted large files)",
@@ -188,7 +218,8 @@ export function buildReviewPrompt(options: {
     "",
     "Rules for the JSON fields:",
     "- `verdict`: use `blocked` if there is any `blocking` finding; `needs_changes` if there is any `limited` finding or missing critical test; `can_merge` if only `cosmetic` notes, questions, or no findings remain.",
-    "- `reply`: address the requester by `@handle`, open with a concise Bushido-toned assessment of the PR's craft/readiness, and directly answer their trigger request.",
+    "- `reply`: address the requester by `@handle`, open with a concise Bushido comparison assessing the PR's craft/readiness (no parenthetical term explanations), and directly answer their trigger request.",
+    "- `fiveAxisSummary`: on initial reviews, include all 5 axes in order (Architecture & boundaries, Code reuse, KISS / Anti-overengineering, Best practices, Modern native primitives) in the target review language; on follow-up rounds, leave `[]` unless explicitly requested.",
     "- Put every line-specific defect in `inlineComments` with exact `severity` (`blocking` | `limited` | `cosmetic` | `question`), `path`, and `R<n>`/`L<n>` line number; put cross-file or non-line findings in `generalFindings` so the rendered review report has a complete structured table of findings by criticality.",
     "- `inlineComments[].path` MUST match one of the file paths in the diff exactly; omit `startLine` for single-line comments (if present, `startLine < line` in the same hunk).",
     "- Keep findings focused, concrete, and high-signal (zero duplicate entries and zero style nitpicks).",

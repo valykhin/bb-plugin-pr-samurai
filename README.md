@@ -40,7 +40,7 @@
 > > **[limited]** `testAuth()` reads `this.cachedLogin` on the reused client instance, so after `gh auth logout` or `gh auth switch` it still returns `OK` without querying `gh api user`. Pass `{ bypassCache: true }` and clear `this.cachedLogin` on failure.
 >
 > General comment:
-> > @author, проделана сильная работа, но этот PR требует доработки перед вратами `main` — `testAuth()` не ловит разлогин на переиспользуемом клиенте.
+> > @author, основа крепкая, но, как свежевыкованной стали нужна доводка на камне, этому PR не хватает одной точной правки перед `main`.
 > >
 > > **Вердикт:** `needs_changes` · **HEAD:** `19c52c080c47ac60b8a76597302ae84c88c1e7bf`
 > > **Находки:** `limited`: 1
@@ -49,13 +49,13 @@
 > > |---|---|---|
 > > | **`limited`** (важно) | `src/github-client.ts:665` (inline) | `testAuth()` читает закэшированный логин после разлогина — нужен `{ bypassCache: true }` |
 > >
-> > **Покрытие (Coverage):** проверен дифф `src/github-client.ts` и `tests/github-client-and-parser.test.ts` по `AGENTS.md`. Живые запросы к GitHub API не выполнялись.
+> > **Оценка по 5 осям** *(на первом проходе)* + свёрнутое `<details>` **Покрытие (Coverage)**.
 >
 > **@author** (after pushing fix commit `f6cec76`):
 > `@pr-samurai поправил с bypassCache и добавил тест — посмотри ещё раз.`
 >
 > **@pr-samurai[bot]** — `APPROVE` · `HEAD: f6cec76b3f771ae53d548c624fac6704421e2bc2`
-> > @author, достойная работа — кэш сбрасывается чисто, тест закрывает смену аккаунта и отказ. Ворота в `main` открыты (`can_merge`).
+> > @author, достойная работа — как хорошо закалённый клинок, этот PR держит форму без шероховатостей. Прошлое замечание закрыто, ворота в `main` открыты (`can_merge`).
 
 ---
 
