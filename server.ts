@@ -10,9 +10,11 @@ import { rpcContract, STATE_CHANNEL, type SettingsPanelState } from "./contract.
 import {
   GITHUB_APP_KV_KEY,
   MODEL_CONFIG_KV_KEY,
-  SETTINGS_DESCRIPTORS,
+  SETTINGS_KV_KEY,
+  mergePluginSettings,
   resolveConfig,
   validateConfigForPolling,
+  type RawPluginSettings,
   type ResolvedConfig,
   type StoredGitHubAppConfig,
   type StoredModelConfig,
@@ -41,7 +43,6 @@ export interface PluginRuntimeOverrides {
 
 export function createPlugin(overrides?: PluginRuntimeOverrides) {
   return async function plugin(bb: BbPluginApi): Promise<void> {
-    const settings = bb.settings.define(SETTINGS_DESCRIPTORS);
     const store = new ReviewStateStore(bb.storage.kv);
     const runner = new ReviewRunner(bb, store);
     const setupManager = new GitHubAppSetupManager();
@@ -83,6 +84,22 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
       return cachedClient;
     }
 
+    async function readRawSettings(): Promise<RawPluginSettings> {
+      const stored = await bb.storage.kv.get<Partial<RawPluginSettings>>(SETTINGS_KV_KEY);
+      return mergePluginSettings(stored);
+    }
+
+    async function writeSettingsPatch(
+      patch: Partial<RawPluginSettings>,
+    ): Promise<RawPluginSettings> {
+      const current = await readRawSettings();
+      const next = mergePluginSettings({ ...current, ...patch });
+      await bb.storage.kv.set(SETTINGS_KV_KEY, next);
+      invalidateClient();
+      bb.realtime.publish(STATE_CHANNEL, { reason: "settings-changed" });
+      return next;
+    }
+
     async function readStoredGitHubApp(): Promise<StoredGitHubAppConfig | null> {
       const stored = await bb.storage.kv.get<StoredGitHubAppConfig>(GITHUB_APP_KV_KEY);
       return stored && typeof stored === "object" ? stored : null;
@@ -95,23 +112,20 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
 
     async function readConfig(): Promise<ResolvedConfig> {
       const [raw, githubApp, modelConfig] = await Promise.all([
-        settings.get(),
+        readRawSettings(),
         readStoredGitHubApp(),
         readStoredModelConfig(),
       ]);
       return resolveConfig(raw, { githubApp, modelConfig });
     }
 
-    function checkNeedsConfiguration(config: ResolvedConfig): void {
-      if (!config.pollingEnabled) return;
-      const issues = validateConfigForPolling(config);
-      if (issues.length > 0) {
-        bb.status.needsConfiguration(issues.join("; "));
-      }
-    }
-
     async function buildPanelState(): Promise<SettingsPanelState> {
-      const [config, githubApp] = await Promise.all([readConfig(), readStoredGitHubApp()]);
+      const [raw, githubApp, modelConfig] = await Promise.all([
+        readRawSettings(),
+        readStoredGitHubApp(),
+        readStoredModelConfig(),
+      ]);
+      const config = resolveConfig(raw, { githubApp, modelConfig });
       const appId = (githubApp?.appId ?? "").trim();
       const privateKeyPath = (githubApp?.privateKeyPath ?? "").trim();
       const slug = (githubApp?.slug ?? "").trim();
@@ -122,6 +136,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
       return {
         pluginId: bb.pluginId,
         authMode: config.authMode,
+        settings: raw,
         githubApp: {
           connected: Boolean(appId && privateKeyPath),
           appId,
@@ -150,11 +165,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
       await bb.storage.kv.set(GITHUB_APP_KV_KEY, storedApp);
 
       const current = await readConfig();
-      const patch: Partial<{
-        authMode: string;
-        repositories: string;
-        allowedAuthors: string;
-      }> = {
+      const patch: Partial<RawPluginSettings> = {
         authMode: "github-app",
       };
       if (result.ownerLogin) {
@@ -165,27 +176,9 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
           patch.allowedAuthors = result.ownerLogin;
         }
       }
-      await settings.experimental_set(patch);
-      invalidateClient();
+      await writeSettingsPatch(patch);
       bb.realtime.publish(STATE_CHANNEL, { reason: "github-app-connected" });
     }
-
-    const initialConfig = await readConfig();
-    checkNeedsConfiguration(initialConfig);
-
-    settings.onChange(() => {
-      invalidateClient();
-      void readConfig()
-        .then((cfg) => {
-          checkNeedsConfiguration(cfg);
-          bb.realtime.publish(STATE_CHANNEL, { reason: "settings-changed" });
-        })
-        .catch((err) => {
-          bb.log.warn(
-            `Failed to refresh config after settings change: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        });
-    });
 
     // Native 1-click GitHub App Manifest Flow callback route (no extra port or tunnel needed!).
     bb.http.route(
@@ -268,6 +261,11 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
     bb.rpc.register(rpcContract, {
       getSettingsPanelState: async () => buildPanelState(),
 
+      saveSettings: async (patch) => {
+        await writeSettingsPatch(patch);
+        return buildPanelState();
+      },
+
       prepareAppSetup: async ({ appName, org, origin }) => {
         let parsedOrigin: URL;
         try {
@@ -322,8 +320,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
           slug: existing?.appId === cleanId ? existing.slug : "",
           installUrl: existing?.appId === cleanId ? existing.installUrl : "",
         } satisfies StoredGitHubAppConfig);
-        await settings.experimental_set({ authMode: "github-app" });
-        invalidateClient();
+        await writeSettingsPatch({ authMode: "github-app" });
         bb.realtime.publish(STATE_CHANNEL, { reason: "github-app-updated" });
         return buildPanelState();
       },
@@ -346,7 +343,6 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
           const result = await github.testAuth(
             combineAbortSignals(disposeController.signal, ctx.experimental_signal),
           );
-          // Backfill discovered slug/installUrl into stored metadata when connected manually.
           if (result.ok && result.mode === "github-app" && result.botSlug) {
             const existing = await readStoredGitHubApp();
             if (existing && existing.slug !== result.botSlug) {
@@ -614,7 +610,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
               if (issues.length > 0) {
                 throw new PluginCliError(`Polling configuration incomplete: ${issues.join("; ")}`, {
                   code: "polling_not_configured",
-                  hint: "Configure repositories, allowedAuthors (fail-closed), and GitHub credentials in plugin settings.",
+                  hint: "Configure repositories, allowedAuthors (fail-closed), and GitHub credentials in BB Settings → PR Samurai.",
                 });
               }
 
@@ -649,6 +645,52 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
               if (summary.errors.length > 0) {
                 lines.push("Errors:", ...summary.errors.map((e) => `  - ${e}`));
               }
+              return { exitCode: 0, stdout: lines.join("\n") + "\n" };
+            },
+          }),
+          config: cliCommand({
+            summary: "Inspect or update PR Samurai settings from the CLI",
+            options: {
+              set: {
+                type: "string",
+                description: "Set a single key=value (e.g. --set repositories=octocat or --set authMode=gh-cli)",
+              },
+              json: {
+                type: "boolean",
+                description: "Emit machine-readable JSON",
+              },
+            },
+            run: async (input) => {
+              if (input.options.set) {
+                const eqIdx = input.options.set.indexOf("=");
+                if (eqIdx <= 0) {
+                  throw new PluginCliError("Expected --set key=value.", {
+                    code: "invalid_config_set",
+                  });
+                }
+                const key = input.options.set.slice(0, eqIdx).trim();
+                const value = input.options.set.slice(eqIdx + 1);
+                const patch = parseCliConfigAssignment(key, value);
+                await writeSettingsPatch(patch);
+              }
+              const panel = await buildPanelState();
+              if (input.options.json) {
+                return { exitCode: 0, stdout: JSON.stringify(panel, null, 2) + "\n" };
+              }
+              const s = panel.settings;
+              const lines = [
+                `authMode = ${s.authMode}`,
+                `pollingEnabled = ${s.pollingEnabled}`,
+                `pollIntervalMinutes = ${s.pollIntervalMinutes}`,
+                `repositories = ${JSON.stringify(s.repositories)}`,
+                `allowedAuthors = ${JSON.stringify(s.allowedAuthors)}`,
+                `reviewOnOpen = ${s.reviewOnOpen}`,
+                `triggerPatterns = ${JSON.stringify(s.triggerPatterns)}`,
+                `personaPreset = ${s.personaPreset}`,
+                `customPersonaPrompt = ${JSON.stringify(s.customPersonaPrompt)}`,
+                `reviewLanguage = ${s.reviewLanguage}`,
+                `castframePath = ${JSON.stringify(s.castframePath)}`,
+              ];
               return { exitCode: 0, stdout: lines.join("\n") + "\n" };
             },
           }),
@@ -713,7 +755,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 `Repositories: ${watched.length > 0 ? watched.join(", ") : "(none)"}`,
                 `Allowed authors: ${config.allowedAuthors.length > 0 ? config.allowedAuthors.join(", ") : "(empty — fail-closed)"}`,
                 `Persona preset: ${config.personaPreset} (language: ${config.reviewLanguage})`,
-                `Model: ${config.providerId ?? "project default"}${config.model ? ` / ${config.model}` : ""}${
+                `Harness / Model: ${config.providerId ?? "BB default"}${config.model ? ` / ${config.model}` : ""}${
                   config.reasoningLevel ? ` (${config.reasoningLevel})` : ""
                 }`,
                 `Active reviews: ${runner.activeReviews}/${config.maxConcurrency}`,
@@ -916,6 +958,74 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
       }),
     );
   };
+}
+
+function parseCliBoolean(key: string, value: string): boolean {
+  const norm = value.trim().toLowerCase();
+  if (norm === "true" || norm === "1") return true;
+  if (norm === "false" || norm === "0") return false;
+  throw new PluginCliError(`${key} must be 'true' or 'false'.`, {
+    code: "invalid_config_value",
+  });
+}
+
+function parseCliConfigAssignment(key: string, value: string): Partial<RawPluginSettings> {
+  switch (key) {
+    case "authMode":
+      if (value !== "github-app" && value !== "gh-cli") {
+        throw new PluginCliError("authMode must be 'github-app' or 'gh-cli'.", {
+          code: "invalid_config_value",
+        });
+      }
+      return { authMode: value };
+    case "pollingEnabled":
+      return { pollingEnabled: parseCliBoolean("pollingEnabled", value) };
+    case "pollIntervalMinutes": {
+      const n = Number.parseInt(value, 10);
+      if (!Number.isFinite(n) || n < 1 || n > 60) {
+        throw new PluginCliError("pollIntervalMinutes must be an integer between 1 and 60.", {
+          code: "invalid_config_value",
+        });
+      }
+      return { pollIntervalMinutes: n };
+    }
+    case "repositories":
+      return { repositories: value };
+    case "allowedAuthors":
+      return { allowedAuthors: value };
+    case "reviewOnOpen":
+      return { reviewOnOpen: parseCliBoolean("reviewOnOpen", value) };
+    case "triggerPatterns":
+      return { triggerPatterns: value };
+    case "personaPreset":
+      if (
+        value !== "shogun-samurai" &&
+        value !== "calm-sensei" &&
+        value !== "neutral-engineer" &&
+        value !== "custom"
+      ) {
+        throw new PluginCliError(
+          "personaPreset must be shogun-samurai, calm-sensei, neutral-engineer, or custom.",
+          { code: "invalid_config_value" },
+        );
+      }
+      return { personaPreset: value };
+    case "customPersonaPrompt":
+      return { customPersonaPrompt: value };
+    case "reviewLanguage":
+      if (value !== "auto" && value !== "en" && value !== "ru") {
+        throw new PluginCliError("reviewLanguage must be auto, en, or ru.", {
+          code: "invalid_config_value",
+        });
+      }
+      return { reviewLanguage: value };
+    case "castframePath":
+      return { castframePath: value };
+    default:
+      throw new PluginCliError(`Unknown config key: ${key}`, {
+        code: "unknown_config_key",
+      });
+  }
 }
 
 function combineAbortSignals(a: AbortSignal, b?: AbortSignal): AbortSignal {

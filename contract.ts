@@ -1,9 +1,24 @@
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 
+export const pluginSettingsSchema = z.object({
+  authMode: z.enum(["github-app", "gh-cli"]),
+  pollingEnabled: z.boolean(),
+  pollIntervalMinutes: z.number().int().min(1).max(60),
+  repositories: z.string(),
+  allowedAuthors: z.string(),
+  reviewOnOpen: z.boolean(),
+  triggerPatterns: z.string(),
+  personaPreset: z.enum(["shogun-samurai", "calm-sensei", "neutral-engineer", "custom"]),
+  customPersonaPrompt: z.string().max(4096),
+  reviewLanguage: z.enum(["auto", "en", "ru"]),
+  castframePath: z.string(),
+});
+
 export const settingsPanelStateSchema = z.object({
   pluginId: z.string(),
   authMode: z.enum(["github-app", "gh-cli"]),
+  settings: pluginSettingsSchema,
   githubApp: z.object({
     connected: z.boolean(),
     appId: z.string(),
@@ -42,6 +57,7 @@ export const providerModelItemSchema = z.object({
   defaultReasoningEffort: z.string(),
 });
 
+export type PluginSettingsDto = z.infer<typeof pluginSettingsSchema>;
 export type SettingsPanelState = z.infer<typeof settingsPanelStateSchema>;
 export type RpcAuthTestResult = z.infer<typeof authTestResultSchema>;
 export type ProviderModelItem = z.infer<typeof providerModelItemSchema>;
@@ -51,6 +67,10 @@ export const STATE_CHANNEL = "state-changed";
 export const rpcContract = defineRpcContract({
   getSettingsPanelState: {
     input: z.null(),
+    output: settingsPanelStateSchema,
+  },
+  saveSettings: {
+    input: pluginSettingsSchema.partial().strict(),
     output: settingsPanelStateSchema,
   },
   prepareAppSetup: {

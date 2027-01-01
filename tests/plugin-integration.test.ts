@@ -186,12 +186,6 @@ describe("bb plugin integration", () => {
 
     const { bb, harness } = createFakePluginHost({
       pluginId: "pr-samurai",
-      settings: {
-        authMode: "github-app",
-        pollingEnabled: true,
-        repositories: "acme",
-        allowedAuthors: "", // Start empty to verify fail-closed!
-      },
       sdk: {
         projects: {
           list: async () => [
@@ -216,6 +210,16 @@ describe("bb plugin integration", () => {
 
     const plugin = createPlugin({ createClient: () => mockClient });
     await plugin(bb);
+
+    // Configure repositories (leaving allowedAuthors empty to verify fail-closed!)
+    const initialPanel = (await harness.behavior.callRpc("saveSettings", {
+      authMode: "github-app",
+      pollingEnabled: true,
+      repositories: "acme",
+      allowedAuthors: "",
+    })) as { settings: { repositories: string }; pollingIssues: string[] };
+    expect(initialPanel.settings.repositories).toBe("acme");
+    expect(initialPanel.pollingIssues.join(" ")).toContain("allowedAuthors");
 
     // Connect GitHub App & configure model via the Settings UI RPC endpoints
     const savedApp = (await harness.behavior.callRpc("saveManualApp", {
@@ -261,8 +265,10 @@ describe("bb plugin integration", () => {
     expect(harness.inspection.sdk.callsTo("threads.spawn")).toHaveLength(0);
     expect(submitted).toHaveLength(0);
 
-    // 2. Enable allowlist; first verify `poll --dry-run` does NOT mutate lastPollAt (F-06).
-    await harness.behavior.setSettings({ allowedAuthors: "alice" });
+    // 2. Enable allowlist via CLI `config --set`; verify `poll --dry-run` does NOT mutate lastPollAt (F-06).
+    const cfgSet = await harness.behavior.runCli(["config", "--set", "allowedAuthors=alice", "--json"]);
+    expect(cfgSet.exitCode).toBe(0);
+    expect(JSON.parse(cfgSet.stdout).settings.allowedAuthors).toBe("alice");
     const statusBeforeDry = JSON.parse((await harness.behavior.runCli(["status", "--json"])).stdout);
     const pollDry = await harness.behavior.runCli(["poll", "--dry-run", "--json"]);
     expect(pollDry.exitCode).toBe(0);
@@ -381,12 +387,6 @@ describe("bb plugin integration", () => {
     let capturedPrompt = "";
     const { bb, harness } = createFakePluginHost({
       pluginId: "pr-samurai",
-      settings: {
-        authMode: "gh-cli",
-        repositories: "alice",
-        allowedAuthors: "alice",
-        reviewLanguage: "auto",
-      },
       sdk: {
         projects: { list: async () => [{ id: "proj_1", name: "Personal", kind: "personal" } as never] },
         threads: {
@@ -421,6 +421,12 @@ describe("bb plugin integration", () => {
 
     const plugin = createPlugin({ createClient: () => mockClient });
     await plugin(bb);
+    await harness.behavior.callRpc("saveSettings", {
+      authMode: "gh-cli",
+      repositories: "alice",
+      allowedAuthors: "alice",
+      reviewLanguage: "auto",
+    });
 
     const pollRes = await harness.behavior.runCli(["poll", "--json"]);
     expect(pollRes.exitCode).toBe(0);
@@ -441,7 +447,6 @@ describe("bb plugin integration", () => {
     const enClient = makeMockGitHubClient(enPr, [], { mode: "gh-cli", botSlug: "alice" });
     const { bb: bb2, harness: harness2 } = createFakePluginHost({
       pluginId: "pr-samurai",
-      settings: { authMode: "gh-cli", repositories: "alice", allowedAuthors: "alice", reviewLanguage: "auto" },
       sdk: {
         projects: { list: async () => [{ id: "proj_1", name: "Personal", kind: "personal" } as never] },
         threads: {
@@ -464,6 +469,12 @@ describe("bb plugin integration", () => {
       },
     });
     await createPlugin({ createClient: () => enClient })(bb2);
+    await harness2.behavior.callRpc("saveSettings", {
+      authMode: "gh-cli",
+      repositories: "alice",
+      allowedAuthors: "alice",
+      reviewLanguage: "auto",
+    });
     const focusRes = await harness2.behavior.runCli([
       "review",
       "alice/tool#4",
@@ -504,11 +515,6 @@ describe("bb plugin integration", () => {
 
     const { bb, harness } = createFakePluginHost({
       pluginId: "pr-samurai",
-      settings: {
-        authMode: "gh-cli",
-        repositories: "acme",
-        allowedAuthors: "alice",
-      },
       sdk: {
         projects: {
           list: async () => [{ id: "proj_1", name: "Default" } as never],
@@ -586,6 +592,11 @@ describe("bb plugin integration", () => {
     // F-03: verify immediate failure right after spawn fails fast (no 300s wait) and still cleans up
     const plugin = createPlugin({ createClient: () => makeMockGitHubClient(pr, []) });
     await plugin(bb);
+    await harness.behavior.callRpc("saveSettings", {
+      authMode: "gh-cli",
+      repositories: "acme",
+      allowedAuthors: "alice",
+    });
 
     const cliRes = await harness.behavior.runCli(["review", "acme/app#99"]);
     expect(cliRes.exitCode).toBe(1);

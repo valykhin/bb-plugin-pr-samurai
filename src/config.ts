@@ -1,5 +1,3 @@
-import { z } from "zod";
-import type { PluginSettingDescriptor, PluginSettingsValues } from "@get-bb/plugin-sdk";
 import { PLUGIN_IDENTITY } from "./identity.ts";
 import type { AuthMode, PersonaPreset, ReviewLanguageSetting } from "./types.ts";
 
@@ -9,6 +7,7 @@ export const DEFAULT_MAX_CONCURRENCY = 2;
 export const DEFAULT_REVIEW_TIMEOUT_SECONDS = 300;
 export const DEFAULT_MAX_DIFF_BYTES = 135_000;
 
+export const SETTINGS_KV_KEY = "config:v1:settings";
 export const GITHUB_APP_KV_KEY = "config:v1:github-app";
 export const MODEL_CONFIG_KV_KEY = "config:v1:model";
 
@@ -25,110 +24,33 @@ export interface StoredModelConfig {
   reasoningLevel: string | null;
 }
 
-export const SETTINGS_DESCRIPTORS = {
-  authMode: {
-    type: "select",
-    label: "GitHub authentication mode",
-    description:
-      "GitHub App (recommended: 1-click setup below, real APPROVE / REQUEST_CHANGES statuses) or local gh CLI fallback (COMMENT only).",
-    options: ["github-app", "gh-cli"],
-    experimental_optionLabels: {
-      "github-app": "GitHub App (recommended)",
-      "gh-cli": "gh CLI fallback (COMMENT only)",
-    },
-    default: "github-app",
-  },
-  pollingEnabled: {
-    type: "boolean",
-    label: "Enable automatic PR polling",
-    description:
-      "Automatically watch open PRs in the configured repositories (stays fail-closed until GitHub auth, repositories, and allowedAuthors are set).",
-    default: true,
-  },
-  pollIntervalMinutes: {
-    type: "number",
-    label: "Poll interval (minutes)",
-    description: "How often to check open PRs for new triggers (1–60 minutes).",
-    experimental_schema: z.number().int().min(1).max(60),
-    default: DEFAULT_POLL_INTERVAL_MINUTES,
-  },
-  repositories: {
-    type: "string",
-    label: "Repositories / owners to watch",
-    description:
-      "One per line or comma-separated: owner (all repos), owner/repo (specific repo), or -owner/repo (exclude).",
-    experimental_multiline: true,
-    default: "",
-  },
-  allowedAuthors: {
-    type: "string",
-    label: "Allowed GitHub authors (fail-closed)",
-    description:
-      "REQUIRED for polling: GitHub usernames permitted to trigger reviews. Polling stays blocked while empty so strangers on public repos cannot burn quota.",
-    experimental_multiline: true,
-    default: "",
-  },
-  reviewOnOpen: {
-    type: "boolean",
-    label: "Auto-review newly opened PRs",
-    description:
-      "Automatically review non-draft PRs by allowedAuthors once per new HEAD commit even without an @mention.",
-    default: false,
-  },
-  triggerPatterns: {
-    type: "string",
-    label: "Trigger patterns",
-    description:
-      "One per line. Supports @pr-samurai, @bot (resolved bot handle), custom phrases (case-insensitive), or /regex/flags.",
-    experimental_multiline: true,
-    default: DEFAULT_TRIGGER_PATTERNS,
-  },
-  personaPreset: {
-    type: "select",
-    label: "Reviewer persona",
-    description: "Voice style while keeping the evidence-based Bushido review code.",
-    options: ["shogun-samurai", "calm-sensei", "neutral-engineer", "custom"],
-    experimental_optionLabels: {
-      "shogun-samurai": "Shogun Samurai (default)",
-      "calm-sensei": "Calm Sensei",
-      "neutral-engineer": "Neutral Engineer",
-      custom: "Custom (use prompt below)",
-    },
-    default: "shogun-samurai",
-  },
-  customPersonaPrompt: {
-    type: "string",
-    label: "Custom style instructions (optional)",
-    description:
-      "Extra style instructions appended to the preset (or replacing it when persona is 'custom').",
-    experimental_multiline: true,
-    experimental_schema: z
-      .string()
-      .max(4096, "Custom style instructions must be at most 4096 characters"),
-    default: "",
-  },
-  reviewLanguage: {
-    type: "select",
-    label: "Review language",
-    description: "'auto' replies in the language of the triggering comment or PR.",
-    options: ["auto", "en", "ru"],
-    experimental_optionLabels: {
-      auto: "Auto (match author's language)",
-      en: "English",
-      ru: "Russian",
-    },
-    default: "auto",
-  },
-  castframePath: {
-    type: "string",
-    label: "Castframe version (optional)",
-    description:
-      "Optional Castframe review rules fetched read-only from GitHub (e.g. v0.58.0, main, or owner/repo@v0.58.0). Local checkout paths also work.",
-    default: "",
-  },
-} as const satisfies Record<string, PluginSettingDescriptor>;
+export interface RawPluginSettings {
+  authMode: AuthMode;
+  pollingEnabled: boolean;
+  pollIntervalMinutes: number;
+  repositories: string;
+  allowedAuthors: string;
+  reviewOnOpen: boolean;
+  triggerPatterns: string;
+  personaPreset: PersonaPreset;
+  customPersonaPrompt: string;
+  reviewLanguage: ReviewLanguageSetting;
+  castframePath: string;
+}
 
-export type RawPluginSettings = PluginSettingsValues<typeof SETTINGS_DESCRIPTORS>;
+export const DEFAULT_PLUGIN_SETTINGS: RawPluginSettings = {
+  authMode: "github-app",
+  pollingEnabled: true,
+  pollIntervalMinutes: DEFAULT_POLL_INTERVAL_MINUTES,
+  repositories: "",
+  allowedAuthors: "",
+  reviewOnOpen: false,
+  triggerPatterns: DEFAULT_TRIGGER_PATTERNS,
+  personaPreset: "shogun-samurai",
+  customPersonaPrompt: "",
+  reviewLanguage: "auto",
+  castframePath: "",
+};
 
 export interface ResolvedConfig {
   authMode: AuthMode;
@@ -157,6 +79,54 @@ export interface ResolvedConfig {
   reviewTimeoutSeconds: number;
   maxDiffBytes: number;
   autoArchiveThreads: boolean;
+}
+
+/** Merge a partial stored settings object onto clean defaults. */
+export function mergePluginSettings(
+  stored: Partial<RawPluginSettings> | null | undefined,
+): RawPluginSettings {
+  return {
+    authMode: stored?.authMode === "gh-cli" ? "gh-cli" : DEFAULT_PLUGIN_SETTINGS.authMode,
+    pollingEnabled:
+      typeof stored?.pollingEnabled === "boolean"
+        ? stored.pollingEnabled
+        : DEFAULT_PLUGIN_SETTINGS.pollingEnabled,
+    pollIntervalMinutes: clampInt(
+      stored?.pollIntervalMinutes ?? DEFAULT_POLL_INTERVAL_MINUTES,
+      1,
+      60,
+      DEFAULT_POLL_INTERVAL_MINUTES,
+    ),
+    repositories:
+      typeof stored?.repositories === "string"
+        ? stored.repositories
+        : DEFAULT_PLUGIN_SETTINGS.repositories,
+    allowedAuthors:
+      typeof stored?.allowedAuthors === "string"
+        ? stored.allowedAuthors
+        : DEFAULT_PLUGIN_SETTINGS.allowedAuthors,
+    reviewOnOpen:
+      typeof stored?.reviewOnOpen === "boolean"
+        ? stored.reviewOnOpen
+        : DEFAULT_PLUGIN_SETTINGS.reviewOnOpen,
+    triggerPatterns:
+      typeof stored?.triggerPatterns === "string"
+        ? stored.triggerPatterns
+        : DEFAULT_PLUGIN_SETTINGS.triggerPatterns,
+    personaPreset: parsePersonaPreset(stored?.personaPreset),
+    customPersonaPrompt:
+      typeof stored?.customPersonaPrompt === "string"
+        ? stored.customPersonaPrompt.slice(0, 4096)
+        : DEFAULT_PLUGIN_SETTINGS.customPersonaPrompt,
+    reviewLanguage:
+      stored?.reviewLanguage === "en" || stored?.reviewLanguage === "ru"
+        ? stored.reviewLanguage
+        : "auto",
+    castframePath:
+      typeof stored?.castframePath === "string"
+        ? stored.castframePath
+        : DEFAULT_PLUGIN_SETTINGS.castframePath,
+  };
 }
 
 /** Parse comma- or newline-separated identifiers (trimmed, deduplicated, preserving order). */
@@ -312,15 +282,15 @@ export function validateConfigForPolling(config: ResolvedConfig): string[] {
   const issues: string[] = [];
   if (config.authMode === "github-app") {
     if (!config.appId || (!config.privateKeyPath && !config.privateKeyPem)) {
-      issues.push("Connect a GitHub App (via Settings UI or `bb pr-samurai setup-app`) or switch authMode to gh-cli");
+      issues.push("Connect a GitHub App or switch authentication mode to gh CLI");
     }
   }
   if (config.owners.length === 0 && config.includeRepos.length === 0) {
-    issues.push("Configure at least one owner or owner/repo in repositories");
+    issues.push("Configure at least one owner or owner/repo in Repositories");
   }
   if (config.allowedAuthors.length === 0) {
     issues.push(
-      "allowedAuthors is empty (fail-closed: configure at least one GitHub username to enable polling)",
+      "allowedAuthors is empty (fail-closed: add at least one GitHub username to enable polling)",
     );
   }
   return issues;
