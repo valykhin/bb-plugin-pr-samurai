@@ -1,8 +1,11 @@
 import { spawn } from "node:child_process";
 import type { ResolvedConfig } from "./config.ts";
 import {
+  DEFAULT_HTTP_TIMEOUT_MS,
   GitHubAppTokenManager,
+  createRequestSignal,
   loadPrivateKeyPem,
+  readHttpErrorDetail,
   type FetchLike,
 } from "./github-auth.ts";
 import { PLUGIN_IDENTITY } from "./identity.ts";
@@ -239,15 +242,17 @@ export class GitHubAppClient implements GitHubClient {
   readonly mode: AuthMode = "github-app";
   private readonly apiBaseUrl: string;
   private readonly fetchImpl: FetchLike;
+  private readonly requestTimeoutMs: number;
 
   constructor(
     private readonly tokenManager: GitHubAppTokenManager,
     private readonly explicitBotLogin?: string,
     private readonly explicitInstallationId?: string,
-    options?: { apiBaseUrl?: string; fetchImpl?: FetchLike },
+    options?: { apiBaseUrl?: string; fetchImpl?: FetchLike; requestTimeoutMs?: number },
   ) {
     this.apiBaseUrl = (options?.apiBaseUrl ?? "https://api.github.com").replace(/\/+$/, "");
     this.fetchImpl = options?.fetchImpl ?? fetch;
+    this.requestTimeoutMs = options?.requestTimeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
   }
 
   private async requestWithToken<T>(
@@ -257,6 +262,7 @@ export class GitHubAppClient implements GitHubClient {
   ): Promise<T> {
     const response = await this.fetchImpl(`${this.apiBaseUrl}${path}`, {
       ...init,
+      signal: createRequestSignal(init?.signal, this.requestTimeoutMs),
       headers: {
         Accept: "application/vnd.github+json",
         Authorization: `Bearer ${token}`,
@@ -1084,26 +1090,4 @@ function buildPrContext(
     ),
     repoGuidance,
   };
-}
-
-async function readHttpErrorDetail(response: Response): Promise<string> {
-  try {
-    const text = (await response.text()).trim();
-    if (!text) return response.statusText || "empty response";
-    try {
-      const parsed = JSON.parse(text) as { message?: string; errors?: unknown[] };
-      if (parsed.message) {
-        const extra =
-          Array.isArray(parsed.errors) && parsed.errors.length > 0
-            ? ` (${JSON.stringify(parsed.errors).slice(0, 200)})`
-            : "";
-        return `${parsed.message}${extra}`.slice(0, 350);
-      }
-    } catch {
-      // Ignore JSON parse error.
-    }
-    return text.slice(0, 350);
-  } catch {
-    return response.statusText || "unreadable response";
-  }
 }

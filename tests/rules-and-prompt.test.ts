@@ -2,7 +2,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { resolveConfig, type RawPluginSettings } from "../src/config.ts";
+import {
+  resolveConfig,
+  validateConfigForPolling,
+  type RawPluginSettings,
+} from "../src/config.ts";
 import { BUSHIDO_REVIEW_CODE, resolvePersonaPrompt } from "../src/persona.ts";
 import { buildReviewPrompt, diffFilePriority } from "../src/prompt-builder.ts";
 import { classifyDiffFiles, loadReviewRules } from "../src/rules-loader.ts";
@@ -427,5 +431,71 @@ describe("rules loader & prompt builder", () => {
     expect(followUp.prompt).toContain("follow-up / dialogue round");
     expect(followUp.prompt).toContain("earlierComments");
     expect(followUp.prompt).not.toContain("1. Architecture & boundaries");
+
+    // Even when >30 subsequent comments push the earlier bot review out of buildPrDialogue's
+    // 30-entry window, hasPriorBotReview must still keep the PR in follow-up dialogue mode.
+    const noisyFollowUpPr: PullRequestContext = {
+      ...followUpPr,
+      issueComments: Array.from({ length: 35 }, (_, i) => ({
+        id: `issue:${i + 100}`,
+        numericId: i + 100,
+        kind: "issue" as const,
+        author: "alice",
+        authorType: "User",
+        body: `Discussion note #${i + 1}`,
+        createdAt: `2027-01-01T11:${String(i).padStart(2, "0")}:00Z`,
+        updatedAt: `2027-01-01T11:${String(i).padStart(2, "0")}:00Z`,
+      })),
+    };
+    const noisyFollowUp = buildReviewPrompt({
+      pr: noisyFollowUpPr,
+      config: { personaPreset: "shogun-samurai", customPersonaPrompt: "", maxDiffBytes: 16384 },
+      language: "ru",
+      rules,
+      botSlug: "pr-samurai",
+      triggerAuthor: "alice",
+      triggerText: "@pr-samurai check again",
+    });
+    expect(noisyFollowUp.prompt).toContain("follow-up / dialogue round");
+    expect(noisyFollowUp.prompt).not.toContain("1. Architecture & boundaries");
+  });
+
+  it("sanitizes lone '@' and deduplicates allowedAuthors so polling remains fail-closed", () => {
+    const baseRaw: RawPluginSettings = {
+      authMode: "gh-cli",
+      appId: "",
+      installationId: "",
+      privateKeyPath: "",
+      privateKeyPem: undefined,
+      botLogin: "",
+      pollingEnabled: true,
+      pollIntervalMinutes: 2,
+      owners: "acme",
+      includeRepos: "",
+      ignoreRepos: "",
+      allowedAuthors: "@, @@@,   ",
+      triggerPatterns: "@pr-samurai",
+      reviewOnOpen: false,
+      personaPreset: "shogun-samurai",
+      customPersonaPrompt: "",
+      reviewLanguage: "auto",
+      projectId: undefined,
+      providerId: "",
+      model: "",
+      reasoningLevel: "",
+      castframePath: "",
+      maxConcurrency: 2,
+      reviewTimeoutSeconds: 300,
+      maxDiffBytes: 120000,
+      autoArchiveThreads: true,
+    };
+
+    const loneAt = resolveConfig(baseRaw);
+    expect(loneAt.allowedAuthors).toEqual([]);
+    expect(validateConfigForPolling(loneAt).some((m) => m.includes("allowedAuthors"))).toBe(true);
+
+    const dupes = resolveConfig({ ...baseRaw, allowedAuthors: "@Alice, alice, @, @BOB, bob" });
+    expect(dupes.allowedAuthors).toEqual(["alice", "bob"]);
+    expect(validateConfigForPolling(dupes)).toEqual([]);
   });
 });

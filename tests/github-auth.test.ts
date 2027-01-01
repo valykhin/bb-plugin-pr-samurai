@@ -8,6 +8,7 @@ import {
   createAppJwt,
   loadPrivateKeyPem,
 } from "../src/github-auth.ts";
+import { GitHubAppClient } from "../src/github-client.ts";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", {
   modulusLength: 2048,
@@ -103,5 +104,83 @@ describe("GitHub App JWT & private key loading", () => {
 
     // Installation discovery and token creation each called only once.
     expect(calls.filter((c) => c.includes("/installation"))).toHaveLength(2);
+  });
+
+  it("isolates caller AbortSignals on shared inFlightTokens refreshes", async () => {
+    let resolveFetch!: (res: Response) => void;
+    let fetchCalls = 0;
+    const fetchMock = async (): Promise<Response> => {
+      fetchCalls += 1;
+      return new Promise<Response>((resolve) => {
+        resolveFetch = resolve;
+      });
+    };
+
+    const manager = new GitHubAppTokenManager(
+      { appId: "12345", privateKeyPem: privateKey },
+      { fetchImpl: fetchMock },
+    );
+
+    const caller1 = new AbortController();
+    const caller2 = new AbortController();
+
+    const p1 = manager.getInstallationToken(777, caller1.signal);
+    const p2 = manager.getInstallationToken(777, caller2.signal);
+
+    caller1.abort(new Error("caller1 cancelled"));
+    await expect(p1).rejects.toThrow(/caller1 cancelled/);
+
+    resolveFetch(
+      new Response(
+        JSON.stringify({
+          token: "ghs_shared_ok",
+          expires_at: new Date(Date.now() + 3600_000).toISOString(),
+        }),
+        { status: 201 },
+      ),
+    );
+
+    await expect(p2).resolves.toBe("ghs_shared_ok");
+    expect(fetchCalls).toBe(1);
+  });
+
+  it("aborts hung GitHub App HTTP calls via per-request timeout", async () => {
+    const hangingFetch = async (_input: string | URL, init?: RequestInit): Promise<Response> =>
+      new Promise<Response>((_resolve, reject) => {
+        const sig = init?.signal;
+        if (!sig) return;
+        const onAbort = () => reject(sig.reason ?? new DOMException("Timed out", "TimeoutError"));
+        if (sig.aborted) {
+          onAbort();
+        } else {
+          sig.addEventListener("abort", onAbort, { once: true });
+        }
+      });
+
+    const manager = new GitHubAppTokenManager(
+      { appId: "12345", privateKeyPem: privateKey },
+      { fetchImpl: hangingFetch, requestTimeoutMs: 40 },
+    );
+    await expect(manager.getAppSlug()).rejects.toThrow();
+
+    // Also verify GitHubAppClient attaches per-request timeout signal
+    const quickTokenManager = new GitHubAppTokenManager(
+      { appId: "12345", privateKeyPem: privateKey, installationId: "10" },
+      {
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              token: "ghs_ok",
+              expires_at: new Date(Date.now() + 3600_000).toISOString(),
+            }),
+            { status: 201 },
+          ),
+      },
+    );
+    const client = new GitHubAppClient(quickTokenManager, "pr-samurai", "10", {
+      fetchImpl: hangingFetch,
+      requestTimeoutMs: 40,
+    });
+    await expect(client.listOpenPullRequests("acme", "demo")).rejects.toThrow();
   });
 });

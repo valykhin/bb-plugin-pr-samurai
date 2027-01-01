@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { ResolvedConfig } from "./config.ts";
-import { buildPrDialogue, formatDialogueForPrompt } from "./dialogue.ts";
+import { buildPrDialogue, formatDialogueForPrompt, hasPriorBotReview } from "./dialogue.ts";
 import { annotatePatchWithLineNumbers } from "./diff-hunks.ts";
 import { resolvePersonaPrompt } from "./persona.ts";
 import type { LoadedReviewRules } from "./rules-loader.ts";
@@ -42,7 +42,10 @@ export function buildReviewPrompt(options: {
     authMode,
     actorLogin: options.actorLogin,
   });
-  const isInitialReview = !dialogueEntries.some((e) => e.role === "reviewer-bot");
+  const isInitialReview = !hasPriorBotReview(pr, botSlug, {
+    authMode,
+    actorLogin: options.actorLogin,
+  });
   const dialogueText = formatDialogueForPrompt(dialogueEntries);
 
   const { diffText, truncatedFiles, binaryOrPatchlessFiles, includedFilesCount } =

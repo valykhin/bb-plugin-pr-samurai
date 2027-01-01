@@ -95,6 +95,72 @@ export function buildPrDialogue(
   return kept.reverse();
 }
 
+/**
+ * Determine whether the reviewer bot has already participated on this PR across the full
+ * (untruncated) history of reviews and comments, so active PRs with >30 comments still
+ * recognize follow-up dialogue rounds accurately.
+ */
+export function hasPriorBotReview(
+  pr: PullRequestContext,
+  botSlug: string,
+  options?: {
+    authMode?: AuthMode;
+    actorLogin?: string;
+  },
+): boolean {
+  const authMode = options?.authMode ?? "github-app";
+  const actorLogin = options?.actorLogin ?? botSlug;
+
+  for (const review of pr.reviews) {
+    const body = review.body.trim();
+    if (!body) continue;
+    if (
+      classifyRole(review.author, review.authorType, body, pr.author, botSlug, authMode, actorLogin) ===
+      "reviewer-bot"
+    ) {
+      return true;
+    }
+  }
+
+  for (const comment of pr.reviewComments) {
+    const body = comment.body.trim();
+    if (!body) continue;
+    if (
+      classifyRole(
+        comment.author,
+        comment.authorType,
+        body,
+        pr.author,
+        botSlug,
+        authMode,
+        actorLogin,
+      ) === "reviewer-bot"
+    ) {
+      return true;
+    }
+  }
+
+  for (const comment of pr.issueComments) {
+    const body = comment.body.trim();
+    if (!body) continue;
+    if (
+      classifyRole(
+        comment.author,
+        comment.authorType,
+        body,
+        pr.author,
+        botSlug,
+        authMode,
+        actorLogin,
+      ) === "reviewer-bot"
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function formatDialogueForPrompt(entries: readonly DialogueEntry[]): string {
   if (entries.length === 0) {
     return "(No prior conversation on this pull request.)";

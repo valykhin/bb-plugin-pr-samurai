@@ -28,6 +28,70 @@ export interface FetchLike {
 const TOKEN_REFRESH_MARGIN_MS = 60_000;
 const JWT_LIFETIME_SEC = 540; // 9 minutes (GitHub allows up to 10 minutes)
 const JWT_CLOCK_DRIFT_SEC = 60;
+export const DEFAULT_HTTP_TIMEOUT_MS = 30_000;
+
+/** Combine an optional caller AbortSignal with a per-request native timeout signal. */
+export function createRequestSignal(
+  callerSignal?: AbortSignal,
+  timeoutMs: number = DEFAULT_HTTP_TIMEOUT_MS,
+): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  return callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal;
+}
+
+/** Extract a concise, safe error summary from a non-2xx GitHub REST API response. */
+export async function readHttpErrorDetail(response: Response): Promise<string> {
+  try {
+    const text = (await response.text()).trim();
+    if (!text) return response.statusText || "empty response";
+    try {
+      const parsed = JSON.parse(text) as { message?: string; errors?: unknown[] };
+      if (parsed.message) {
+        const extra =
+          Array.isArray(parsed.errors) && parsed.errors.length > 0
+            ? ` (${JSON.stringify(parsed.errors).slice(0, 200)})`
+            : "";
+        return `${parsed.message}${extra}`.slice(0, 350);
+      }
+    } catch {
+      // Fall through to plain text slice.
+    }
+    return text.slice(0, 350);
+  } catch {
+    return response.statusText || "unreadable response";
+  }
+}
+
+function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(
+      signal.reason instanceof Error
+        ? signal.reason
+        : new DOMException("The operation was aborted.", "AbortError"),
+    );
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new DOMException("The operation was aborted.", "AbortError"),
+      );
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
+}
 
 /** Expand a leading `~` to the current user's home directory. */
 export function expandHomePath(rawPath: string): string {
@@ -129,6 +193,7 @@ export function createAppJwt(
 export class GitHubAppTokenManager {
   private readonly apiBaseUrl: string;
   private readonly fetchImpl: FetchLike;
+  private readonly requestTimeoutMs: number;
   private readonly tokenCache = new Map<number, CachedToken>();
   private readonly inFlightTokens = new Map<number, Promise<string>>();
   private readonly repoInstallationCache = new Map<string, number>();
@@ -136,10 +201,11 @@ export class GitHubAppTokenManager {
 
   constructor(
     private readonly creds: GitHubAppCredentials,
-    options?: { apiBaseUrl?: string; fetchImpl?: FetchLike },
+    options?: { apiBaseUrl?: string; fetchImpl?: FetchLike; requestTimeoutMs?: number },
   ) {
     this.apiBaseUrl = (options?.apiBaseUrl ?? "https://api.github.com").replace(/\/+$/, "");
     this.fetchImpl = options?.fetchImpl ?? fetch;
+    this.requestTimeoutMs = options?.requestTimeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
   }
 
   private appHeaders(): Record<string, string> {
@@ -158,13 +224,14 @@ export class GitHubAppTokenManager {
   ): Promise<T> {
     const response = await this.fetchImpl(`${this.apiBaseUrl}${path}`, {
       ...init,
+      signal: createRequestSignal(init?.signal, this.requestTimeoutMs),
       headers: {
         ...this.appHeaders(),
         ...(init?.headers ?? {}),
       },
     });
     if (!response.ok) {
-      const detail = await safeReadErrorBody(response);
+      const detail = await readHttpErrorDetail(response);
       throw new Error(`GitHub App API ${init?.method ?? "GET"} ${path} failed (${response.status}): ${detail}`);
     }
     return (await response.json()) as T;
@@ -227,48 +294,40 @@ export class GitHubAppTokenManager {
   }
 
   async getInstallationToken(installationId: number, signal?: AbortSignal): Promise<string> {
+    if (signal?.aborted) {
+      throw signal.reason instanceof Error
+        ? signal.reason
+        : new DOMException("The operation was aborted.", "AbortError");
+    }
+
     const cached = this.tokenCache.get(installationId);
     if (cached && cached.expiresAtMs - Date.now() > TOKEN_REFRESH_MARGIN_MS) {
       return cached.token;
     }
 
-    const existing = this.inFlightTokens.get(installationId);
-    if (existing) return existing;
-
-    const promise = (async () => {
-      try {
-        const data = await this.requestJson<{ token: string; expires_at: string }>(
-          `/app/installations/${installationId}/access_tokens`,
-          { method: "POST", signal },
-        );
-        const expiresAtMs = Date.parse(data.expires_at);
-        this.tokenCache.set(installationId, {
-          token: data.token,
-          expiresAtMs: Number.isFinite(expiresAtMs) ? expiresAtMs : Date.now() + 55 * 60_000,
-        });
-        return data.token;
-      } finally {
-        this.inFlightTokens.delete(installationId);
-      }
-    })();
-
-    this.inFlightTokens.set(installationId, promise);
-    return promise;
-  }
-}
-
-async function safeReadErrorBody(response: Response): Promise<string> {
-  try {
-    const text = (await response.text()).trim();
-    if (!text) return response.statusText || "empty response";
-    try {
-      const parsed = JSON.parse(text) as { message?: string };
-      if (parsed.message) return parsed.message.slice(0, 300);
-    } catch {
-      // Fall through to plain text slice.
+    let promise = this.inFlightTokens.get(installationId);
+    if (!promise) {
+      // Do not bind the shared token refresh to one caller's AbortSignal:
+      // per-request timeout still protects the HTTP call, while each caller races its own signal.
+      promise = (async () => {
+        try {
+          const data = await this.requestJson<{ token: string; expires_at: string }>(
+            `/app/installations/${installationId}/access_tokens`,
+            { method: "POST" },
+          );
+          const expiresAtMs = Date.parse(data.expires_at);
+          this.tokenCache.set(installationId, {
+            token: data.token,
+            expiresAtMs: Number.isFinite(expiresAtMs) ? expiresAtMs : Date.now() + 55 * 60_000,
+          });
+          return data.token;
+        } finally {
+          this.inFlightTokens.delete(installationId);
+        }
+      })();
+      this.inFlightTokens.set(installationId, promise);
     }
-    return text.slice(0, 300);
-  } catch {
-    return response.statusText || "unreadable response";
+
+    return raceWithAbort(promise, signal);
   }
 }

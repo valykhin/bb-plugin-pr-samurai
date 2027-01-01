@@ -261,6 +261,20 @@ export function parseList(raw: string | undefined): string[] {
   return out;
 }
 
+/** Parse comma/newline-separated GitHub handles, stripping leading `@`, dropping empties, and deduplicating case-insensitively. */
+export function parseHandles(raw: string | undefined): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[\r\n,]+/)) {
+    const normalized = part.trim().replace(/^@+/, "").trim().toLowerCase();
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    out.push(normalized);
+  }
+  return out;
+}
+
 /** Parse newline-separated trigger patterns (commas may appear inside regexes, so split by line only). */
 export function parseLines(raw: string | undefined): string[] {
   if (!raw) return [];
@@ -302,7 +316,7 @@ export function resolveConfig(raw: RawPluginSettings): ResolvedConfig {
     owners: parseList(raw.owners),
     includeRepos: parseList(raw.includeRepos).map((r) => r.toLowerCase()),
     ignoreRepos: parseList(raw.ignoreRepos).map((r) => r.toLowerCase()),
-    allowedAuthors: parseList(raw.allowedAuthors).map((a) => a.replace(/^@/, "").toLowerCase()),
+    allowedAuthors: parseHandles(raw.allowedAuthors),
     triggerPatterns:
       triggerPatterns.length > 0 ? triggerPatterns : parseLines(DEFAULT_TRIGGER_PATTERNS),
     reviewOnOpen: Boolean(raw.reviewOnOpen),
