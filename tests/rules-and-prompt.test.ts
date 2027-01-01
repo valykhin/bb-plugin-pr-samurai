@@ -303,6 +303,8 @@ describe("rules loader & prompt builder", () => {
 
   it("prioritizes source code ahead of large HTML/SVG assets under maxDiffBytes", () => {
     expect(diffFilePriority("src/github-auth.ts")).toBe(0);
+    expect(diffFilePriority("src/review-parser.ts", "проверь src/review-parser.ts")).toBe(-1);
+    expect(diffFilePriority("docs/testing/test-plan.md", "check test-plan.md")).toBe(-1);
     expect(diffFilePriority("tests/github-auth.test.ts")).toBe(1);
     expect(diffFilePriority("README.md")).toBe(2);
     expect(diffFilePriority("docs/brand/preview.html")).toBe(3);

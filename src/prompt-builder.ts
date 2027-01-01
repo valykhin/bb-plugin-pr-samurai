@@ -48,8 +48,9 @@ export function buildReviewPrompt(options: {
   });
   const dialogueText = formatDialogueForPrompt(dialogueEntries);
 
+  const focusHint = [triggerText, focusNote ?? ""].filter(Boolean).join("\n");
   const { diffText, truncatedFiles, binaryOrPatchlessFiles, includedFilesCount } =
-    renderBoundedDiff(pr, config.maxDiffBytes);
+    renderBoundedDiff(pr, config.maxDiffBytes, focusHint);
 
   const languageInstruction =
     language === "ru"
@@ -264,8 +265,16 @@ const CONFIG_FILE_RE = /\.(json|ya?ml|toml|ini|env\.example)$/i;
  * Prioritize files before applying `maxDiffBytes` so core source code is always reviewed
  * before tests, prose docs, or large static assets (SVGs, HTML previews, lockfiles).
  */
-export function diffFilePriority(filename: string): number {
+export function diffFilePriority(filename: string, focusText = ""): number {
   const path = filename.replace(/\\/g, "/");
+  if (focusText) {
+    const lowerFocus = focusText.toLowerCase();
+    const lowerPath = path.toLowerCase();
+    const base = lowerPath.slice(lowerPath.lastIndexOf("/") + 1);
+    if (lowerFocus.includes(lowerPath) || (base.length >= 4 && lowerFocus.includes(base))) {
+      return -1;
+    }
+  }
   if (LOW_PRIORITY_DIFF_RE.test(path) || LOCKFILE_RE.test(path)) return 3;
   if (DOC_FILE_RE.test(path)) return 2;
   if (TEST_FILE_RE.test(path) || CONFIG_FILE_RE.test(path)) return 1;
@@ -275,6 +284,7 @@ export function diffFilePriority(filename: string): number {
 function renderBoundedDiff(
   pr: PullRequestContext,
   maxDiffBytes: number,
+  focusText = "",
 ): {
   diffText: string;
   truncatedFiles: string[];
@@ -288,7 +298,7 @@ function renderBoundedDiff(
   let includedFilesCount = 0;
 
   const prioritizedFiles = [...pr.files].sort(
-    (a, b) => diffFilePriority(a.filename) - diffFilePriority(b.filename),
+    (a, b) => diffFilePriority(a.filename, focusText) - diffFilePriority(b.filename, focusText),
   );
 
   for (const file of prioritizedFiles) {

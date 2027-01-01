@@ -7,7 +7,7 @@ export const DEFAULT_TRIGGER_PATTERNS = `@${PLUGIN_IDENTITY.defaultHandle}\n@bot
 export const DEFAULT_POLL_INTERVAL_MINUTES = 2;
 export const DEFAULT_MAX_CONCURRENCY = 2;
 export const DEFAULT_REVIEW_TIMEOUT_SECONDS = 300;
-export const DEFAULT_MAX_DIFF_BYTES = 400_000;
+export const DEFAULT_MAX_DIFF_BYTES = 135_000;
 
 export const GITHUB_APP_KV_KEY = "config:v1:github-app";
 export const MODEL_CONFIG_KV_KEY = "config:v1:model";

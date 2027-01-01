@@ -529,6 +529,22 @@ export class ReviewRunner {
     }
 
     try {
+      const execOptsFn = this.bb.sdk.threads.defaultExecutionOptions;
+      if (typeof execOptsFn === "function") {
+        const execOpts = await execOptsFn({
+          threadId: options.threadId,
+          signal: options.signal,
+        });
+        if (execOpts) {
+          if (execOpts.model) model = execOpts.model;
+          if (execOpts.reasoningLevel) reasoningLevel = execOpts.reasoningLevel;
+        }
+      }
+    } catch {
+      // Best-effort execution options read; never fail the review if unavailable.
+    }
+
+    try {
       const headStateFn = this.bb.sdk.threads.experimental_headState;
       if (typeof headStateFn === "function") {
         const head = await headStateFn({
