@@ -6,7 +6,7 @@ import { buildDiffLineMap } from "./diff-hunks.ts";
 import type { GitHubClient } from "./github-client.ts";
 import { buildReviewPrompt } from "./prompt-builder.ts";
 import { formatReviewForGitHub, parseReviewerOutput } from "./review-parser.ts";
-import { loadReviewRules } from "./rules-loader.ts";
+import { loadReviewRulesAsync } from "./rules-loader.ts";
 import type { ReviewStateStore } from "./state-store.ts";
 import { canSkipUnchangedPr, collectPendingTrigger, resolveReviewLanguage } from "./trigger.ts";
 import type {
@@ -246,10 +246,12 @@ export class ReviewRunner {
         finishedAt: null,
       });
 
-      const rules = loadReviewRules({
+      const rules = await loadReviewRulesAsync({
         castframePath: config.castframePath,
         files: pr.files,
         repoGuidance: pr.repoGuidance,
+        signal: options.signal,
+        onWarn: (msg) => this.bb.log.warn(msg),
       });
 
       const built = buildReviewPrompt({

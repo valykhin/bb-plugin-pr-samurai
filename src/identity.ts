@@ -12,4 +12,6 @@ export const PLUGIN_IDENTITY = {
   markerPrefix: "bb-pr-samurai",
   /** HTTP User-Agent header sent to the GitHub REST API. */
   userAgent: "bb-plugin-pr-samurai/0.1.0",
+  /** Default public GitHub repository used when castframePath specifies a bare version/tag (e.g. v0.58.0). */
+  defaultCastframeRepo: "valykhin/castframe",
 } as const;

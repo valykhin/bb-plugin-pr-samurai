@@ -163,7 +163,7 @@ bb plugin config pr-samurai set pollingEnabled true
 | `customPersonaPrompt` | `""` (max 4096 chars) | Appended to the active preset, or replaces the preset voice when `personaPreset=custom`. |
 | `triggerPatterns` | `@pr-samurai` and `@bot` *(one per line)* | Supports case-insensitive `@handle` mention boundaries, plain substrings, or `/regex/flags`. |
 | `reviewLanguage` | **`auto`** *(default)*, `en`, `ru` | `auto` replies in the language of the triggering comment (or `--focus`, falling back to PR title/body for bare `@pr-samurai` mentions). |
-| `castframePath` | `""` | Optional local Castframe checkout path; loads `code-review` + `engineering-review-axes` and/or `document-review` matching the diff's file types, alongside repo `AGENTS.md`/`CLAUDE.md` fetched from the trusted base branch. |
+| `castframePath` | `""` | Optional Castframe rules source: pass a version/ref (e.g. `v0.58.0`, `main`, `owner/repo@v0.58.0`, or a GitHub URL) to fetch read-only from GitHub with caching, OR pass a local Castframe checkout path. Combines `code-review`, `engineering-review-axes`, and/or `document-review` with repo `AGENTS.md`/`CLAUDE.md` fetched from the trusted base branch. |
 
 ---
 

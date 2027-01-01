@@ -9,7 +9,13 @@ import {
 } from "../src/config.ts";
 import { BUSHIDO_REVIEW_CODE, resolvePersonaPrompt } from "../src/persona.ts";
 import { buildReviewPrompt, diffFilePriority } from "../src/prompt-builder.ts";
-import { classifyDiffFiles, loadReviewRules } from "../src/rules-loader.ts";
+import {
+  classifyDiffFiles,
+  clearRemoteRulesCache,
+  loadReviewRules,
+  loadReviewRulesAsync,
+  parseCastframeSource,
+} from "../src/rules-loader.ts";
 import type { PullRequestContext } from "../src/types.ts";
 
 const tempDirs: string[] = [];
@@ -499,5 +505,104 @@ describe("rules loader & prompt builder", () => {
     const dupes = resolveConfig({ ...baseRaw, allowedAuthors: "@Alice, alice, @, @BOB, bob" });
     expect(dupes.allowedAuthors).toEqual(["alice", "bob"]);
     expect(validateConfigForPolling(dupes)).toEqual([]);
+  });
+
+  it("parses Castframe version tags, explicit GitHub repo@ref, GitHub URLs, and local paths", () => {
+    expect(parseCastframeSource("")).toBeNull();
+    expect(parseCastframeSource("v0.58.0")).toEqual({
+      kind: "github",
+      owner: "valykhin",
+      repo: "castframe",
+      ref: "v0.58.0",
+    });
+    expect(parseCastframeSource("0.58.0")).toEqual({
+      kind: "github",
+      owner: "valykhin",
+      repo: "castframe",
+      ref: "v0.58.0",
+    });
+    expect(parseCastframeSource("main")).toEqual({
+      kind: "github",
+      owner: "valykhin",
+      repo: "castframe",
+      ref: "main",
+    });
+    expect(parseCastframeSource("acme/custom-kit@v1.2.0")).toEqual({
+      kind: "github",
+      owner: "acme",
+      repo: "custom-kit",
+      ref: "v1.2.0",
+    });
+    expect(parseCastframeSource("https://github.com/acme/custom-kit/tree/v2.0.0")).toEqual({
+      kind: "github",
+      owner: "acme",
+      repo: "custom-kit",
+      ref: "v2.0.0",
+    });
+    expect(parseCastframeSource("D:\\projects\\castframe")?.kind).toBe("local");
+    expect(parseCastframeSource("~/castframe")?.kind).toBe("local");
+    expect(parseCastframeSource("./local-kit")?.kind).toBe("local");
+  });
+
+  it("fetches and caches versioned Castframe skills from raw.githubusercontent.com and degrades gracefully on 404", async () => {
+    clearRemoteRulesCache();
+    const fetchedUrls: string[] = [];
+    const fetchMock = async (input: string | URL): Promise<Response> => {
+      const url = String(input);
+      fetchedUrls.push(url);
+      if (url.endsWith("change-review-method.md")) {
+        return new Response("# Shared method v0.58.0\n", { status: 200 });
+      }
+      if (url.endsWith("code-review/SKILL.md")) {
+        return new Response("# Code review v0.58.0\n", { status: 200 });
+      }
+      if (url.endsWith("engineering-review-axes.md")) {
+        return new Response("# Five axes v0.58.0\n", { status: 200 });
+      }
+      return new Response("Not found", { status: 404 });
+    };
+
+    const files = [
+      { filename: "src/app.ts", status: "modified" as const, additions: 4, deletions: 1, changes: 5 },
+    ];
+
+    const first = await loadReviewRulesAsync({
+      castframePath: "0.58.0",
+      files,
+      repoGuidance: [{ path: "AGENTS.md", content: "Strict mode." }],
+      fetchImpl: fetchMock,
+    });
+    expect(first.sourcesUsed).toEqual([
+      "Castframe change-review-method (v0.58.0)",
+      "Castframe code-review (v0.58.0)",
+      "Castframe engineering-review-axes (v0.58.0)",
+      "repo:AGENTS.md",
+    ]);
+    expect(fetchedUrls).toHaveLength(3);
+    expect(fetchedUrls[0]).toContain("https://raw.githubusercontent.com/valykhin/castframe/v0.58.0/");
+
+    // Second call uses in-memory cache (0 additional HTTP requests)
+    const second = await loadReviewRulesAsync({
+      castframePath: "v0.58.0",
+      files,
+      repoGuidance: [],
+      fetchImpl: fetchMock,
+    });
+    expect(second.castframeRules).toHaveLength(3);
+    expect(fetchedUrls).toHaveLength(3);
+
+    // Unavailable remote ref degrades cleanly without throwing
+    clearRemoteRulesCache();
+    const warnings: string[] = [];
+    const missing = await loadReviewRulesAsync({
+      castframePath: "acme/private-kit@v9.9.9",
+      files,
+      repoGuidance: [{ path: "AGENTS.md", content: "Strict mode." }],
+      fetchImpl: async () => new Response("Not Found", { status: 404 }),
+      onWarn: (m) => warnings.push(m),
+    });
+    expect(missing.castframeRules).toEqual([]);
+    expect(missing.sourcesUsed).toEqual(["repo:AGENTS.md"]);
+    expect(warnings.length).toBeGreaterThan(0);
   });
 });

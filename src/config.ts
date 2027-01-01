@@ -178,9 +178,9 @@ export const SETTINGS_DESCRIPTORS = {
   },
   castframePath: {
     type: "string",
-    label: "Castframe kit path (optional)",
+    label: "Castframe kit version or path (optional)",
     description:
-      "Optional local path to a Castframe checkout. When set, loads code-review, engineering-review-axes, and/or document-review rules matching the PR diff.",
+      "Optional Castframe review rules source: a version/ref fetched read-only from GitHub (e.g. v0.58.0, main, owner/repo@v0.58.0, or https://github.com/owner/repo/tree/v0.58.0) OR a local checkout path.",
     default: "",
   },
   maxConcurrency: {
