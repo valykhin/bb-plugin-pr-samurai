@@ -16,7 +16,7 @@ Use `bb pr-reviewer` to run on-demand GitHub PR reviews, trigger a poll pass, ve
 
 ## Operating constraints
 
-- **Strictly read-only**: reviews inspect the PR diff, metadata, conversation, and `AGENTS.md`/`CLAUDE.md` fetched via GitHub API at `headSha`. Untrusted PR code is never executed.
+- **Strictly read-only**: reviews inspect the PR diff, metadata, conversation, and `AGENTS.md`/`CLAUDE.md` fetched via GitHub API at `headSha`. Untrusted PR code is never executed. Prefer bb's Personal project or a dedicated empty/scratch project for `projectId` to keep reviewer threads isolated from local code repositories.
 - **Fail-closed polling**: scheduled polling and `poll` refuse to review PRs while `allowedAuthors` is empty so external commenters on public repositories cannot consume model quota.
 - **GitHub App vs `gh` CLI**: GitHub App mode publishes real `APPROVE`, `REQUEST_CHANGES`, and `COMMENT` statuses as `<app>[bot]`. `gh` CLI fallback publishes `COMMENT`.
 - **Safe defaults**: `pollingEnabled` defaults to `false`; configure credentials and `allowedAuthors` before enabling scheduled polling.

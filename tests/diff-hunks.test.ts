@@ -122,13 +122,13 @@ describe("diff hunk parser and inline comment partitioner", () => {
       side: "RIGHT",
       start_line: 11,
       start_side: "RIGHT",
-      body: "**[blocking]** b and c overflow int32",
+      body: "**[blocking]** b and c overflow int32\n<!-- bb-pr-reviewer:inline -->",
     });
     expect(validInline[1]).toEqual({
       path: "src/math.ts",
       line: 43,
       side: "RIGHT",
-      body: "**[limited]** Cross-hunk range should downgrade to single line",
+      body: "**[limited]** Cross-hunk range should downgrade to single line\n<!-- bb-pr-reviewer:inline -->",
     });
 
     expect(fallbackToSummary).toHaveLength(3);

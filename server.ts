@@ -425,19 +425,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
 }
 
 function combineAbortSignals(a: AbortSignal, b?: AbortSignal): AbortSignal {
-  if (!b) return a;
-  if (typeof AbortSignal.any === "function") {
-    return AbortSignal.any([a, b]);
-  }
-  const controller = new AbortController();
-  const onAbort = () => controller.abort();
-  if (a.aborted || b.aborted) {
-    controller.abort();
-  } else {
-    a.addEventListener("abort", onAbort, { once: true });
-    b.addEventListener("abort", onAbort, { once: true });
-  }
-  return controller.signal;
+  return b ? AbortSignal.any([a, b]) : a;
 }
 
 export default createPlugin();

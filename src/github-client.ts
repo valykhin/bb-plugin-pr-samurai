@@ -12,6 +12,7 @@ import type {
   GitHubInlineComment,
   GitHubReviewEvent,
   PullRequestComment,
+  PullRequestCommentsSnapshot,
   PullRequestContext,
   PullRequestFile,
   PullRequestReviewEntry,
@@ -28,6 +29,10 @@ const PR_SHORTHAND_RE = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#(\d+)$/;
 const REPO_GUIDANCE_FILES = ["AGENTS.md", "CLAUDE.md"] as const;
 const MAX_GUIDANCE_BYTES = 24_000;
 const GH_CLI_TIMEOUT_MS = 30_000;
+const MAX_FILE_PAGES = 3; // Up to 300 files
+const MAX_COMMENT_PAGES = 10; // Up to 1,000 comments so long active PRs never stall
+const MAX_REVIEW_PAGES = 5; // Up to 500 reviews
+const MAX_REPO_PAGES = 10; // Up to 1,000 repos per owner/installation
 
 export interface ParsedPrReference {
   owner: string;
@@ -69,6 +74,13 @@ export interface GitHubClient {
     repo: string,
     signal?: AbortSignal,
   ): Promise<PullRequestSummary[]>;
+  /** Lightweight comments-only fetch used during polling before loading full diffs and guidance. */
+  getPullRequestComments(
+    owner: string,
+    repo: string,
+    pullNumber: number,
+    signal?: AbortSignal,
+  ): Promise<PullRequestCommentsSnapshot>;
   getPullRequestContext(
     owner: string,
     repo: string,
@@ -139,6 +151,85 @@ class GitHubHttpError extends Error {
   ) {
     super(message);
     this.name = "GitHubHttpError";
+  }
+}
+
+async function paginatePages<T>(
+  fetchPage: (page: number) => Promise<T[]>,
+  maxPages: number,
+): Promise<{ items: T[]; truncated: boolean }> {
+  const out: T[] = [];
+  let truncated = false;
+  for (let page = 1; page <= maxPages; page++) {
+    const pageItems = await fetchPage(page);
+    out.push(...pageItems);
+    if (pageItems.length < 100) {
+      return { items: out, truncated: false };
+    }
+    if (page === maxPages) {
+      truncated = true;
+    }
+  }
+  return { items: out, truncated };
+}
+
+async function fetchRepoGuidanceFiles(
+  fetchFile: (filePath: string) => Promise<{ type?: string; encoding?: string; content?: string }>,
+): Promise<RepoGuidanceFile[]> {
+  const results: RepoGuidanceFile[] = [];
+  for (const filePath of REPO_GUIDANCE_FILES) {
+    try {
+      const data = await fetchFile(filePath);
+      if (data.type === "file" && data.encoding === "base64" && data.content) {
+        const decoded = Buffer.from(data.content, "base64").toString("utf8");
+        results.push({ path: filePath, content: decoded.slice(0, MAX_GUIDANCE_BYTES) });
+      }
+    } catch (err) {
+      if (err instanceof GitHubHttpError && err.status === 404) continue;
+      // Optional guidance files never abort a review on transient read failures.
+    }
+  }
+  return results;
+}
+
+async function submitReviewWith422Fallback(
+  postReview: (body: Record<string, unknown>) => Promise<{ id: number; html_url?: string }>,
+  payload: SubmitReviewPayload,
+  effectiveEvent: GitHubReviewEvent,
+): Promise<SubmitReviewResult> {
+  const requestBody: Record<string, unknown> = {
+    commit_id: payload.commitId,
+    event: effectiveEvent,
+    body: payload.body,
+    ...(payload.comments.length > 0 ? { comments: payload.comments } : {}),
+  };
+
+  try {
+    const created = await postReview(requestBody);
+    return {
+      id: created.id,
+      htmlUrl: created.html_url ?? "",
+      event: effectiveEvent,
+      inlinePosted: payload.comments.length,
+      inlineMovedToBody: 0,
+    };
+  } catch (err) {
+    if (err instanceof GitHubHttpError && err.status === 422 && payload.comments.length > 0) {
+      const fallbackBody = appendRelocatedInlineComments(payload.body, payload.comments);
+      const created = await postReview({
+        commit_id: payload.commitId,
+        event: effectiveEvent,
+        body: fallbackBody,
+      });
+      return {
+        id: created.id,
+        htmlUrl: created.html_url ?? "",
+        event: effectiveEvent,
+        inlinePosted: 0,
+        inlineMovedToBody: payload.comments.length,
+      };
+    }
+    throw err;
   }
 }
 
@@ -262,31 +353,25 @@ export class GitHubAppClient implements GitHubClient {
     const collected: RepoRef[] = [];
     for (const installationId of installationIds) {
       const token = await this.tokenManager.getInstallationToken(installationId, signal);
-      for (let page = 1; page <= 10; page++) {
-        const res = await this.requestWithToken<{
-          repositories?: Array<{
-            name: string;
-            full_name: string;
-            private?: boolean;
-            archived?: boolean;
-            disabled?: boolean;
-            default_branch?: string;
-            owner?: { login?: string };
-          }>;
-        }>(token, `/installation/repositories?per_page=100&page=${page}`, { signal });
-        const repos = res.repositories ?? [];
-        for (const r of repos) {
-          if (r.archived || r.disabled) continue;
-          const ownerLogin = r.owner?.login ?? r.full_name.split("/")[0] ?? "";
-          collected.push({
-            owner: ownerLogin,
-            repo: r.name,
-            fullName: r.full_name,
-            isPrivate: Boolean(r.private),
-            defaultBranch: r.default_branch ?? "main",
-          });
-        }
-        if (repos.length < 100) break;
+      const { items } = await paginatePages(async (page) => {
+        const res = await this.requestWithToken<{ repositories?: RawGitHubRepo[] }>(
+          token,
+          `/installation/repositories?per_page=100&page=${page}`,
+          { signal },
+        );
+        return res.repositories ?? [];
+      }, MAX_REPO_PAGES);
+
+      for (const r of items) {
+        if (r.archived || r.disabled) continue;
+        const ownerLogin = r.owner?.login ?? r.full_name.split("/")[0] ?? "";
+        collected.push({
+          owner: ownerLogin,
+          repo: r.name,
+          fullName: r.full_name,
+          isPrivate: Boolean(r.private),
+          defaultBranch: r.default_branch ?? "main",
+        });
       }
     }
 
@@ -307,6 +392,41 @@ export class GitHubAppClient implements GitHubClient {
     return raw.map((pr) => mapPullRequestSummary(owner, repo, pr));
   }
 
+  async getPullRequestComments(
+    owner: string,
+    repo: string,
+    pullNumber: number,
+    signal?: AbortSignal,
+  ): Promise<PullRequestCommentsSnapshot> {
+    const token = await this.tokenForRepo(owner, repo, signal);
+    const base = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+    const [issueComments, reviewComments] = await Promise.all([
+      paginatePages(
+        (page) =>
+          this.requestWithToken<RawGitHubIssueComment[]>(
+            token,
+            `${base}/issues/${pullNumber}/comments?per_page=100&page=${page}`,
+            { signal },
+          ),
+        MAX_COMMENT_PAGES,
+      ),
+      paginatePages(
+        (page) =>
+          this.requestWithToken<RawGitHubReviewComment[]>(
+            token,
+            `${base}/pulls/${pullNumber}/comments?per_page=100&page=${page}`,
+            { signal },
+          ),
+        MAX_COMMENT_PAGES,
+      ),
+    ]);
+
+    return {
+      issueComments: issueComments.items.map(mapIssueComment),
+      reviewComments: reviewComments.items.map(mapReviewComment),
+    };
+  }
+
   async getPullRequestContext(
     owner: string,
     repo: string,
@@ -316,83 +436,65 @@ export class GitHubAppClient implements GitHubClient {
     const token = await this.tokenForRepo(owner, repo, signal);
     const base = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
 
-    const [pr, files, issueComments, reviewComments, reviews] = await Promise.all([
+    const [pr, filesPage, issuePage, reviewCommentPage, reviewsPage] = await Promise.all([
       this.requestWithToken<RawGitHubPr>(token, `${base}/pulls/${pullNumber}`, { signal }),
-      this.paginateArray<RawGitHubFile>(token, `${base}/pulls/${pullNumber}/files`, 3, signal),
-      this.paginateArray<RawGitHubIssueComment>(
-        token,
-        `${base}/issues/${pullNumber}/comments`,
-        2,
-        signal,
+      paginatePages(
+        (page) =>
+          this.requestWithToken<RawGitHubFile[]>(
+            token,
+            `${base}/pulls/${pullNumber}/files?per_page=100&page=${page}`,
+            { signal },
+          ),
+        MAX_FILE_PAGES,
       ),
-      this.paginateArray<RawGitHubReviewComment>(
-        token,
-        `${base}/pulls/${pullNumber}/comments`,
-        2,
-        signal,
+      paginatePages(
+        (page) =>
+          this.requestWithToken<RawGitHubIssueComment[]>(
+            token,
+            `${base}/issues/${pullNumber}/comments?per_page=100&page=${page}`,
+            { signal },
+          ),
+        MAX_COMMENT_PAGES,
       ),
-      this.paginateArray<RawGitHubReview>(
-        token,
-        `${base}/pulls/${pullNumber}/reviews`,
-        2,
-        signal,
+      paginatePages(
+        (page) =>
+          this.requestWithToken<RawGitHubReviewComment[]>(
+            token,
+            `${base}/pulls/${pullNumber}/comments?per_page=100&page=${page}`,
+            { signal },
+          ),
+        MAX_COMMENT_PAGES,
+      ),
+      paginatePages(
+        (page) =>
+          this.requestWithToken<RawGitHubReview[]>(
+            token,
+            `${base}/pulls/${pullNumber}/reviews?per_page=100&page=${page}`,
+            { signal },
+          ),
+        MAX_REVIEW_PAGES,
       ),
     ]);
 
-    const headSha = pr.head.sha;
-    const repoGuidance = await this.fetchRepoGuidance(token, base, headSha, signal);
-
-    return buildPrContext(owner, repo, pr, files, issueComments, reviewComments, reviews, repoGuidance);
-  }
-
-  private async paginateArray<T>(
-    token: string,
-    basePath: string,
-    maxPages: number,
-    signal?: AbortSignal,
-  ): Promise<T[]> {
-    const out: T[] = [];
-    for (let page = 1; page <= maxPages; page++) {
-      const sep = basePath.includes("?") ? "&" : "?";
-      const pageItems = await this.requestWithToken<T[]>(
+    const repoGuidance = await fetchRepoGuidanceFiles((filePath) =>
+      this.requestWithToken(
         token,
-        `${basePath}${sep}per_page=100&page=${page}`,
+        `${base}/contents/${encodeURIComponent(filePath)}?ref=${encodeURIComponent(pr.head.sha)}`,
         { signal },
-      );
-      out.push(...pageItems);
-      if (pageItems.length < 100) break;
-    }
-    return out;
-  }
+      ),
+    );
 
-  private async fetchRepoGuidance(
-    token: string,
-    repoBasePath: string,
-    headSha: string,
-    signal?: AbortSignal,
-  ): Promise<RepoGuidanceFile[]> {
-    const results: RepoGuidanceFile[] = [];
-    for (const filePath of REPO_GUIDANCE_FILES) {
-      try {
-        const data = await this.requestWithToken<{
-          type?: string;
-          encoding?: string;
-          content?: string;
-        }>(
-          token,
-          `${repoBasePath}/contents/${encodeURIComponent(filePath)}?ref=${encodeURIComponent(headSha)}`,
-          { signal },
-        );
-        if (data.type === "file" && data.encoding === "base64" && data.content) {
-          const decoded = Buffer.from(data.content, "base64").toString("utf8");
-          results.push({ path: filePath, content: decoded.slice(0, MAX_GUIDANCE_BYTES) });
-        }
-      } catch (err) {
-        if (err instanceof GitHubHttpError && err.status === 404) continue;
-        // Non-404 read errors for optional guidance files do not abort the review.
-      }
-    }
-    return results;
+    return buildPrContext(
+      owner,
+      repo,
+      pr,
+      filesPage.items,
+      filesPage.truncated,
+      issuePage.items,
+      reviewCommentPage.items,
+      reviewsPage.items,
+      repoGuidance,
+    );
   }
 
   async submitPullRequestReview(
@@ -405,52 +507,16 @@ export class GitHubAppClient implements GitHubClient {
     const token = await this.tokenForRepo(owner, repo, signal);
     const path = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${pullNumber}/reviews`;
 
-    const requestBody: Record<string, unknown> = {
-      commit_id: payload.commitId,
-      event: payload.event,
-      body: payload.body,
-      ...(payload.comments.length > 0 ? { comments: payload.comments } : {}),
-    };
-
-    try {
-      const created = await this.requestWithToken<{ id: number; html_url?: string }>(token, path, {
-        method: "POST",
-        body: JSON.stringify(requestBody),
-        signal,
-      });
-      return {
-        id: created.id,
-        htmlUrl: created.html_url ?? "",
-        event: payload.event,
-        inlinePosted: payload.comments.length,
-        inlineMovedToBody: 0,
-      };
-    } catch (err) {
-      if (err instanceof GitHubHttpError && err.status === 422 && payload.comments.length > 0) {
-        const fallbackBody = appendRelocatedInlineComments(payload.body, payload.comments);
-        const created = await this.requestWithToken<{ id: number; html_url?: string }>(
-          token,
-          path,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              commit_id: payload.commitId,
-              event: payload.event,
-              body: fallbackBody,
-            }),
-            signal,
-          },
-        );
-        return {
-          id: created.id,
-          htmlUrl: created.html_url ?? "",
-          event: payload.event,
-          inlinePosted: 0,
-          inlineMovedToBody: payload.comments.length,
-        };
-      }
-      throw err;
-    }
+    return submitReviewWith422Fallback(
+      (body) =>
+        this.requestWithToken(token, path, {
+          method: "POST",
+          body: JSON.stringify(body),
+          signal,
+        }),
+      payload,
+      payload.event,
+    );
   }
 }
 
@@ -466,6 +532,10 @@ export function defaultGhExec(
   args: readonly string[],
   options?: { stdin?: string; signal?: AbortSignal },
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
+  if (options?.signal?.aborted) {
+    return Promise.reject(new Error("gh CLI call aborted"));
+  }
+
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn("gh", [...args], {
       shell: false,
@@ -527,6 +597,9 @@ export function defaultGhExec(
   });
 }
 
+const HTTP_422_RE = /\bHTTP\s+422\b|unprocessable/i;
+const HTTP_404_RE = /\bHTTP\s+404\b|not found/i;
+
 export class GhCliClient implements GitHubClient {
   readonly mode: AuthMode = "gh-cli";
   private cachedLogin: string | null = null;
@@ -554,12 +627,10 @@ export class GhCliClient implements GitHubClient {
     const res = await this.execGh(args, { stdin, signal: options?.signal });
     if (res.exitCode !== 0) {
       const detail = (res.stderr || res.stdout).trim().slice(0, 400);
-      const is422 = detail.includes("422") || detail.toLowerCase().includes("unprocessable");
-      if (is422) {
+      if (HTTP_422_RE.test(detail)) {
         throw new GitHubHttpError(422, endpoint, `gh api ${endpoint} failed (422): ${detail}`);
       }
-      const is404 = detail.includes("404") || detail.toLowerCase().includes("not found");
-      if (is404) {
+      if (HTTP_404_RE.test(detail)) {
         throw new GitHubHttpError(404, endpoint, `gh api ${endpoint} failed (404): ${detail}`);
       }
       throw new Error(`gh api ${endpoint} failed (exit ${res.exitCode}): ${detail}`);
@@ -588,6 +659,49 @@ export class GhCliClient implements GitHubClient {
     };
   }
 
+  private async listOwnerRepos(
+    owner: string,
+    authedLogin: string,
+    signal?: AbortSignal,
+  ): Promise<RawGitHubRepo[]> {
+    if (owner.toLowerCase() === authedLogin) {
+      const { items } = await paginatePages(
+        (page) =>
+          this.apiJson<RawGitHubRepo[]>(
+            `user/repos?affiliation=owner&sort=updated&per_page=100&page=${page}`,
+            { signal },
+          ),
+        MAX_REPO_PAGES,
+      );
+      return items;
+    }
+
+    // Try organization endpoint first so private/internal org repos are included; fall back to users/{owner}/repos on 404.
+    try {
+      const { items } = await paginatePages(
+        (page) =>
+          this.apiJson<RawGitHubRepo[]>(
+            `orgs/${encodeURIComponent(owner)}/repos?type=all&sort=updated&per_page=100&page=${page}`,
+            { signal },
+          ),
+        MAX_REPO_PAGES,
+      );
+      return items;
+    } catch (err) {
+      if (!(err instanceof GitHubHttpError && err.status === 404)) throw err;
+    }
+
+    const { items } = await paginatePages(
+      (page) =>
+        this.apiJson<RawGitHubRepo[]>(
+          `users/${encodeURIComponent(owner)}/repos?sort=updated&per_page=100&page=${page}`,
+          { signal },
+        ),
+      MAX_REPO_PAGES,
+    );
+    return items;
+  }
+
   async listReposForOwners(
     owners: readonly string[],
     includeRepos: readonly string[],
@@ -603,21 +717,7 @@ export class GhCliClient implements GitHubClient {
 
     const authedLogin = (await this.resolveBotSlug(signal)).toLowerCase();
     for (const owner of uniqueOwners) {
-      const endpoint =
-        owner.toLowerCase() === authedLogin
-          ? "user/repos?affiliation=owner&sort=updated&per_page=100"
-          : `users/${encodeURIComponent(owner)}/repos?sort=updated&per_page=100`;
-      const repos = await this.apiJson<
-        Array<{
-          name: string;
-          full_name: string;
-          private?: boolean;
-          archived?: boolean;
-          disabled?: boolean;
-          default_branch?: string;
-          owner?: { login?: string };
-        }>
-      >(endpoint, { signal });
+      const repos = await this.listOwnerRepos(owner, authedLogin, signal);
       for (const r of repos) {
         if (r.archived || r.disabled) continue;
         collected.push({
@@ -645,6 +745,38 @@ export class GhCliClient implements GitHubClient {
     return raw.map((pr) => mapPullRequestSummary(owner, repo, pr));
   }
 
+  async getPullRequestComments(
+    owner: string,
+    repo: string,
+    pullNumber: number,
+    signal?: AbortSignal,
+  ): Promise<PullRequestCommentsSnapshot> {
+    const base = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+    const [issuePage, reviewCommentPage] = await Promise.all([
+      paginatePages(
+        (page) =>
+          this.apiJson<RawGitHubIssueComment[]>(
+            `${base}/issues/${pullNumber}/comments?per_page=100&page=${page}`,
+            { signal },
+          ),
+        MAX_COMMENT_PAGES,
+      ),
+      paginatePages(
+        (page) =>
+          this.apiJson<RawGitHubReviewComment[]>(
+            `${base}/pulls/${pullNumber}/comments?per_page=100&page=${page}`,
+            { signal },
+          ),
+        MAX_COMMENT_PAGES,
+      ),
+    ]);
+
+    return {
+      issueComments: issuePage.items.map(mapIssueComment),
+      reviewComments: reviewCommentPage.items.map(mapReviewComment),
+    };
+  }
+
   async getPullRequestContext(
     owner: string,
     repo: string,
@@ -652,41 +784,60 @@ export class GhCliClient implements GitHubClient {
     signal?: AbortSignal,
   ): Promise<PullRequestContext> {
     const base = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
-    const [pr, files, issueComments, reviewComments, reviews] = await Promise.all([
+    const [pr, filesPage, issuePage, reviewCommentPage, reviewsPage] = await Promise.all([
       this.apiJson<RawGitHubPr>(`${base}/pulls/${pullNumber}`, { signal }),
-      this.apiJson<RawGitHubFile[]>(`${base}/pulls/${pullNumber}/files?per_page=100`, { signal }),
-      this.apiJson<RawGitHubIssueComment[]>(`${base}/issues/${pullNumber}/comments?per_page=100`, {
-        signal,
-      }),
-      this.apiJson<RawGitHubReviewComment[]>(`${base}/pulls/${pullNumber}/comments?per_page=100`, {
-        signal,
-      }),
-      this.apiJson<RawGitHubReview[]>(`${base}/pulls/${pullNumber}/reviews?per_page=100`, {
-        signal,
-      }),
+      paginatePages(
+        (page) =>
+          this.apiJson<RawGitHubFile[]>(
+            `${base}/pulls/${pullNumber}/files?per_page=100&page=${page}`,
+            { signal },
+          ),
+        MAX_FILE_PAGES,
+      ),
+      paginatePages(
+        (page) =>
+          this.apiJson<RawGitHubIssueComment[]>(
+            `${base}/issues/${pullNumber}/comments?per_page=100&page=${page}`,
+            { signal },
+          ),
+        MAX_COMMENT_PAGES,
+      ),
+      paginatePages(
+        (page) =>
+          this.apiJson<RawGitHubReviewComment[]>(
+            `${base}/pulls/${pullNumber}/comments?per_page=100&page=${page}`,
+            { signal },
+          ),
+        MAX_COMMENT_PAGES,
+      ),
+      paginatePages(
+        (page) =>
+          this.apiJson<RawGitHubReview[]>(
+            `${base}/pulls/${pullNumber}/reviews?per_page=100&page=${page}`,
+            { signal },
+          ),
+        MAX_REVIEW_PAGES,
+      ),
     ]);
 
-    const repoGuidance: RepoGuidanceFile[] = [];
-    for (const filePath of REPO_GUIDANCE_FILES) {
-      try {
-        const data = await this.apiJson<{
-          type?: string;
-          encoding?: string;
-          content?: string;
-        }>(
-          `${base}/contents/${encodeURIComponent(filePath)}?ref=${encodeURIComponent(pr.head.sha)}`,
-          { signal },
-        );
-        if (data.type === "file" && data.encoding === "base64" && data.content) {
-          const decoded = Buffer.from(data.content, "base64").toString("utf8");
-          repoGuidance.push({ path: filePath, content: decoded.slice(0, MAX_GUIDANCE_BYTES) });
-        }
-      } catch (err) {
-        if (err instanceof GitHubHttpError && err.status === 404) continue;
-      }
-    }
+    const repoGuidance = await fetchRepoGuidanceFiles((filePath) =>
+      this.apiJson(
+        `${base}/contents/${encodeURIComponent(filePath)}?ref=${encodeURIComponent(pr.head.sha)}`,
+        { signal },
+      ),
+    );
 
-    return buildPrContext(owner, repo, pr, files, issueComments, reviewComments, reviews, repoGuidance);
+    return buildPrContext(
+      owner,
+      repo,
+      pr,
+      filesPage.items,
+      filesPage.truncated,
+      issuePage.items,
+      reviewCommentPage.items,
+      reviewsPage.items,
+      repoGuidance,
+    );
   }
 
   async submitPullRequestReview(
@@ -697,51 +848,13 @@ export class GhCliClient implements GitHubClient {
     signal?: AbortSignal,
   ): Promise<SubmitReviewResult> {
     // gh CLI runs under the operator's personal account; always post COMMENT to avoid self-review errors.
-    const effectiveEvent: GitHubReviewEvent = "COMMENT";
     const endpoint = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${pullNumber}/reviews`;
 
-    const requestBody: Record<string, unknown> = {
-      commit_id: payload.commitId,
-      event: effectiveEvent,
-      body: payload.body,
-      ...(payload.comments.length > 0 ? { comments: payload.comments } : {}),
-    };
-
-    try {
-      const created = await this.apiJson<{ id: number; html_url?: string }>(endpoint, {
-        method: "POST",
-        body: requestBody,
-        signal,
-      });
-      return {
-        id: created.id,
-        htmlUrl: created.html_url ?? "",
-        event: effectiveEvent,
-        inlinePosted: payload.comments.length,
-        inlineMovedToBody: 0,
-      };
-    } catch (err) {
-      if (err instanceof GitHubHttpError && err.status === 422 && payload.comments.length > 0) {
-        const fallbackBody = appendRelocatedInlineComments(payload.body, payload.comments);
-        const created = await this.apiJson<{ id: number; html_url?: string }>(endpoint, {
-          method: "POST",
-          body: {
-            commit_id: payload.commitId,
-            event: effectiveEvent,
-            body: fallbackBody,
-          },
-          signal,
-        });
-        return {
-          id: created.id,
-          htmlUrl: created.html_url ?? "",
-          event: effectiveEvent,
-          inlinePosted: 0,
-          inlineMovedToBody: payload.comments.length,
-        };
-      }
-      throw err;
-    }
+    return submitReviewWith422Fallback(
+      (body) => this.apiJson(endpoint, { method: "POST", body, signal }),
+      payload,
+      "COMMENT",
+    );
   }
 }
 
@@ -774,6 +887,16 @@ export function createGitHubClient(
     config.installationId || undefined,
     { apiBaseUrl: options?.apiBaseUrl, fetchImpl: options?.fetchImpl },
   );
+}
+
+interface RawGitHubRepo {
+  name: string;
+  full_name: string;
+  private?: boolean;
+  archived?: boolean;
+  disabled?: boolean;
+  default_branch?: string;
+  owner?: { login?: string };
 }
 
 interface RawGitHubPr {
@@ -841,11 +964,43 @@ function mapPullRequestSummary(owner: string, repo: string, pr: RawGitHubPr): Pu
   };
 }
 
+function mapIssueComment(c: RawGitHubIssueComment): PullRequestComment {
+  return {
+    id: `issue:${c.id}`,
+    numericId: c.id,
+    kind: "issue",
+    author: c.user?.login ?? "",
+    authorType: c.user?.type ?? "User",
+    body: c.body ?? "",
+    createdAt: c.created_at,
+    updatedAt: c.updated_at,
+    htmlUrl: c.html_url,
+  };
+}
+
+function mapReviewComment(c: RawGitHubReviewComment): PullRequestComment {
+  return {
+    id: `review:${c.id}`,
+    numericId: c.id,
+    kind: "review",
+    author: c.user?.login ?? "",
+    authorType: c.user?.type ?? "User",
+    body: c.body ?? "",
+    createdAt: c.created_at,
+    updatedAt: c.updated_at,
+    htmlUrl: c.html_url,
+    path: c.path,
+    line: c.line ?? c.original_line ?? null,
+    inReplyToId: c.in_reply_to_id,
+  };
+}
+
 function buildPrContext(
   owner: string,
   repo: string,
   pr: RawGitHubPr,
   files: RawGitHubFile[],
+  filesPaginationTruncated: boolean,
   issueComments: RawGitHubIssueComment[],
   reviewComments: RawGitHubReviewComment[],
   reviews: RawGitHubReview[],
@@ -877,35 +1032,9 @@ function buildPrContext(
         previousFilename: f.previous_filename,
       }),
     ),
-    issueComments: issueComments.map(
-      (c): PullRequestComment => ({
-        id: `issue:${c.id}`,
-        numericId: c.id,
-        kind: "issue",
-        author: c.user?.login ?? "",
-        authorType: c.user?.type ?? "User",
-        body: c.body ?? "",
-        createdAt: c.created_at,
-        updatedAt: c.updated_at,
-        htmlUrl: c.html_url,
-      }),
-    ),
-    reviewComments: reviewComments.map(
-      (c): PullRequestComment => ({
-        id: `review:${c.id}`,
-        numericId: c.id,
-        kind: "review",
-        author: c.user?.login ?? "",
-        authorType: c.user?.type ?? "User",
-        body: c.body ?? "",
-        createdAt: c.created_at,
-        updatedAt: c.updated_at,
-        htmlUrl: c.html_url,
-        path: c.path,
-        line: c.line ?? c.original_line ?? null,
-        inReplyToId: c.in_reply_to_id,
-      }),
-    ),
+    filesPaginationTruncated,
+    issueComments: issueComments.map(mapIssueComment),
+    reviewComments: reviewComments.map(mapReviewComment),
     reviews: reviews.map(
       (r): PullRequestReviewEntry => ({
         id: r.id,
@@ -928,9 +1057,10 @@ async function readHttpErrorDetail(response: Response): Promise<string> {
     try {
       const parsed = JSON.parse(text) as { message?: string; errors?: unknown[] };
       if (parsed.message) {
-        const extra = Array.isArray(parsed.errors) && parsed.errors.length > 0
-          ? ` (${JSON.stringify(parsed.errors).slice(0, 200)})`
-          : "";
+        const extra =
+          Array.isArray(parsed.errors) && parsed.errors.length > 0
+            ? ` (${JSON.stringify(parsed.errors).slice(0, 200)})`
+            : "";
         return `${parsed.message}${extra}`.slice(0, 350);
       }
     } catch {

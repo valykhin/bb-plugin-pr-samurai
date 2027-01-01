@@ -1,3 +1,4 @@
+import { PLUGIN_IDENTITY } from "./identity.ts";
 import type {
   DiffLineMap,
   DiffSide,
@@ -201,7 +202,11 @@ export function partitionInlineComments(
     }
 
     const severityPrefix = formatSeverityTag(candidate.severity);
-    const formattedBody = body.startsWith("**[") ? body : `${severityPrefix} ${body}`;
+    const taggedBody = body.startsWith("**[") ? body : `${severityPrefix} ${body}`;
+    const inlineMarker = `<!-- ${PLUGIN_IDENTITY.markerPrefix}:inline -->`;
+    const formattedBody = taggedBody.includes(`<!-- ${PLUGIN_IDENTITY.markerPrefix}:`)
+      ? taggedBody
+      : `${taggedBody}\n${inlineMarker}`;
 
     const comment: GitHubInlineComment = {
       path: fileMap.path,

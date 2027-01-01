@@ -1,5 +1,5 @@
-import { isBotAccount } from "./trigger.ts";
-import type { PullRequestContext } from "./types.ts";
+import { hasPluginMarker, isBotAccount } from "./trigger.ts";
+import type { AuthMode, PullRequestContext } from "./types.ts";
 
 export interface DialogueEntry {
   timestamp: string;
@@ -23,8 +23,9 @@ const MAX_TOTAL_CHARS = 18_000;
 export function buildPrDialogue(
   pr: PullRequestContext,
   botSlug: string,
-  options?: { maxEntries?: number; maxTotalChars?: number },
+  options?: { maxEntries?: number; maxTotalChars?: number; authMode?: AuthMode },
 ): DialogueEntry[] {
+  const authMode = options?.authMode ?? "github-app";
   const entries: DialogueEntry[] = [];
 
   for (const review of pr.reviews) {
@@ -32,7 +33,7 @@ export function buildPrDialogue(
     if (!body) continue;
     entries.push({
       timestamp: review.submittedAt || "1970-01-01T00:00:00Z",
-      role: classifyRole(review.author, review.authorType, pr.author, botSlug),
+      role: classifyRole(review.author, review.authorType, body, pr.author, botSlug, authMode),
       author: review.author,
       kind: "review-summary",
       state: review.state,
@@ -46,7 +47,7 @@ export function buildPrDialogue(
     if (!body) continue;
     entries.push({
       timestamp: comment.createdAt,
-      role: classifyRole(comment.author, comment.authorType, pr.author, botSlug),
+      role: classifyRole(comment.author, comment.authorType, body, pr.author, botSlug, authMode),
       author: comment.author,
       kind: "inline-comment",
       location: comment.path ? `${comment.path}:${comment.line ?? "?"}` : undefined,
@@ -59,7 +60,7 @@ export function buildPrDialogue(
     if (!body) continue;
     entries.push({
       timestamp: comment.createdAt,
-      role: classifyRole(comment.author, comment.authorType, pr.author, botSlug),
+      role: classifyRole(comment.author, comment.authorType, body, pr.author, botSlug, authMode),
       author: comment.author,
       kind: "issue-comment",
       body: truncateText(body, MAX_ENTRY_CHARS),
@@ -108,10 +109,13 @@ export function formatDialogueForPrompt(entries: readonly DialogueEntry[]): stri
 function classifyRole(
   author: string,
   authorType: string,
+  body: string,
   prAuthor: string,
   botSlug: string,
+  authMode: AuthMode,
 ): DialogueEntry["role"] {
-  if (isBotAccount(author, authorType, botSlug)) return "reviewer-bot";
+  if (hasPluginMarker(body)) return "reviewer-bot";
+  if (isBotAccount(author, authorType, botSlug, authMode)) return "reviewer-bot";
   if (author.trim().toLowerCase() === prAuthor.trim().toLowerCase()) return "pr-author";
   return "participant";
 }

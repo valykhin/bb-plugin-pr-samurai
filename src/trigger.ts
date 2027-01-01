@@ -1,8 +1,10 @@
 import type { ResolvedConfig } from "./config.ts";
+import { PLUGIN_IDENTITY } from "./identity.ts";
 import type {
+  AuthMode,
   PrReviewState,
   PullRequestComment,
-  PullRequestContext,
+  PullRequestSummary,
   ResolvedReviewLanguage,
   ReviewLanguageSetting,
 } from "./types.ts";
@@ -10,6 +12,8 @@ import type {
 const REGEX_LITERAL_RE = /^\/(.+)\/([dgimsuvy]*)$/;
 const CYRILLIC_RE = /[\u0400-\u04FF]/g;
 const LATIN_RE = /[A-Za-z]/g;
+const MENTION_STRIP_RE = /(?:^|(?<=\s))@[A-Za-z0-9_-]+(?:\[bot\])?/gi;
+const LOCATION_PREFIX_RE = /\[on [^\]]+\]/g;
 
 export interface AuthorPolicyDecision {
   allowed: boolean;
@@ -22,18 +26,41 @@ export interface PendingTriggerBatch {
   commentIds: string[];
   triggerAuthor: string;
   triggerText: string;
+  /** Raw human-written text suitable for `reviewLanguage: "auto"` detection (empty for synthetic labels). */
+  languageSampleText: string;
   dedupKey: string;
 }
 
-/** Check whether a GitHub login belongs to the reviewer bot or another bot account. */
-export function isBotAccount(login: string, authorType: string, botSlug: string): boolean {
+/** Check whether a review/comment body was authored by this plugin (invisible HTML comment marker). */
+export function hasPluginMarker(body: string | undefined): boolean {
+  if (!body) return false;
+  return body.includes(`<!-- ${PLUGIN_IDENTITY.markerPrefix}:`);
+}
+
+/**
+ * Check whether a GitHub login belongs to a bot account.
+ *
+ * In `gh-cli` mode the bot shares the operator's personal GitHub account, so the personal
+ * login is NOT treated as a bot; self-reply loop prevention relies on `hasPluginMarker(body)`.
+ */
+export function isBotAccount(
+  login: string,
+  authorType: string,
+  botSlug: string,
+  authMode: AuthMode = "github-app",
+): boolean {
   const normalizedLogin = login.trim().toLowerCase();
   if (!normalizedLogin) return true;
   if (authorType.toLowerCase() === "bot") return true;
   if (normalizedLogin.endsWith("[bot]")) return true;
-  const normalizedBot = botSlug.trim().toLowerCase().replace(/\[bot\]$/, "");
-  if (normalizedBot && (normalizedLogin === normalizedBot || normalizedLogin === `${normalizedBot}[bot]`)) {
-    return true;
+  if (authMode === "github-app") {
+    const normalizedBot = botSlug.trim().toLowerCase().replace(/\[bot\]$/, "");
+    if (
+      normalizedBot &&
+      (normalizedLogin === normalizedBot || normalizedLogin === `${normalizedBot}[bot]`)
+    ) {
+      return true;
+    }
   }
   return false;
 }
@@ -42,13 +69,17 @@ export function isBotAccount(login: string, authorType: string, botSlug: string)
  * Fail-closed author allowlist check.
  *
  * For scheduled polling (`isManualCli = false`):
+ * - Comments carrying our own plugin marker are ALWAYS ignored (prevents self-reply loops in both auth modes).
+ * - Bot accounts are ignored.
  * - If `allowedAuthors` is empty -> ALWAYS rejected (fail-closed so external users on public repos cannot burn quota).
  * - If `author` is not in `allowedAuthors` -> rejected.
  */
 export function checkAuthorPolicy(options: {
   author: string;
   authorType?: string;
+  commentBody?: string;
   botSlug: string;
+  authMode?: AuthMode;
   allowedAuthors: readonly string[];
   isManualCli?: boolean;
 }): AuthorPolicyDecision {
@@ -56,7 +87,18 @@ export function checkAuthorPolicy(options: {
     return { allowed: true, reason: "manual_cli_override" };
   }
 
-  if (isBotAccount(options.author, options.authorType ?? "User", options.botSlug)) {
+  if (hasPluginMarker(options.commentBody)) {
+    return { allowed: false, reason: "plugin_own_comment_ignored" };
+  }
+
+  if (
+    isBotAccount(
+      options.author,
+      options.authorType ?? "User",
+      options.botSlug,
+      options.authMode ?? "github-app",
+    )
+  ) {
     return { allowed: false, reason: "bot_account_ignored" };
   }
 
@@ -65,7 +107,9 @@ export function checkAuthorPolicy(options: {
   }
 
   const normalizedAuthor = options.author.trim().toLowerCase().replace(/^@/, "");
-  const allowedSet = new Set(options.allowedAuthors.map((a) => a.trim().toLowerCase().replace(/^@/, "")));
+  const allowedSet = new Set(
+    options.allowedAuthors.map((a) => a.trim().toLowerCase().replace(/^@/, "")),
+  );
   if (!allowedSet.has(normalizedAuthor)) {
     return { allowed: false, reason: "author_not_in_allowlist" };
   }
@@ -102,7 +146,10 @@ export function matchesTrigger(
     if (pattern.toLowerCase() === "@bot") {
       if (!cleanSlug) continue;
       const escaped = escapeRegExp(cleanSlug);
-      const mentionRe = new RegExp(`(?:^|[^A-Za-z0-9_-])@${escaped}(?:\\[bot\\])?(?![A-Za-z0-9_-])`, "i");
+      const mentionRe = new RegExp(
+        `(?:^|[^A-Za-z0-9_-])@${escaped}(?:\\[bot\\])?(?![A-Za-z0-9_-])`,
+        "i",
+      );
       if (mentionRe.test(text)) {
         return { matched: true, pattern: `@${cleanSlug}` };
       }
@@ -137,13 +184,31 @@ export function resolveReviewLanguage(
   fallbackText = "",
 ): ResolvedReviewLanguage {
   if (setting === "ru" || setting === "en") return setting;
-  const sample = (primaryText.trim() || fallbackText.trim()).slice(0, 2000);
+
+  // Strip @mentions and synthetic [on file:line] prefixes so bare "@bot" comments fall back to PR title/body.
+  const strippedPrimary = primaryText
+    .replace(LOCATION_PREFIX_RE, " ")
+    .replace(MENTION_STRIP_RE, " ")
+    .trim();
+  const primaryLetters =
+    (strippedPrimary.match(CYRILLIC_RE) ?? []).length +
+    (strippedPrimary.match(LATIN_RE) ?? []).length;
+
+  const sample = (primaryLetters > 0 ? strippedPrimary : fallbackText.trim()).slice(0, 2000);
   const cyrillicCount = (sample.match(CYRILLIC_RE) ?? []).length;
   const latinCount = (sample.match(LATIN_RE) ?? []).length;
   if (cyrillicCount >= 3 && cyrillicCount * 3 >= latinCount) {
     return "ru";
   }
   return "en";
+}
+
+export interface TriggerablePullRequest {
+  author: string;
+  draft: boolean;
+  headSha: string;
+  issueComments: readonly PullRequestComment[];
+  reviewComments: readonly PullRequestComment[];
 }
 
 /**
@@ -154,10 +219,11 @@ export function resolveReviewLanguage(
  * produce a single cohesive response instead of duplicate reviews.
  */
 export function collectPendingTrigger(
-  pr: PullRequestContext,
+  pr: TriggerablePullRequest,
   state: PrReviewState,
   config: Pick<ResolvedConfig, "allowedAuthors" | "triggerPatterns" | "reviewOnOpen">,
   botSlug: string,
+  authMode: AuthMode = "github-app",
 ): PendingTriggerBatch | null {
   const processedSet = new Set(state.processedCommentIds);
   const allComments = [...pr.issueComments, ...pr.reviewComments].sort(
@@ -170,7 +236,9 @@ export function collectPendingTrigger(
     const policy = checkAuthorPolicy({
       author: comment.author,
       authorType: comment.authorType,
+      commentBody: comment.body,
       botSlug,
+      authMode,
       allowedAuthors: config.allowedAuthors,
       isManualCli: false,
     });
@@ -193,6 +261,7 @@ export function collectPendingTrigger(
       commentIds,
       triggerAuthor: primary.author,
       triggerText,
+      languageSampleText: matchingComments.map((c) => c.body).join("\n"),
       dedupKey: `comments:${commentIds.join(",")}:${pr.headSha}`,
     };
   }
@@ -201,6 +270,7 @@ export function collectPendingTrigger(
     const policy = checkAuthorPolicy({
       author: pr.author,
       botSlug,
+      authMode,
       allowedAuthors: config.allowedAuthors,
       isManualCli: false,
     });
@@ -211,10 +281,26 @@ export function collectPendingTrigger(
         commentIds: [],
         triggerAuthor: pr.author,
         triggerText: `Initial / updated PR review for head ${pr.headSha}`,
+        languageSampleText: "",
         dedupKey: `open:${pr.headSha}`,
       };
     }
   }
 
   return null;
+}
+
+/** Decide whether a PR can be skipped during polling without fetching comments or diffs. */
+export function canSkipUnchangedPr(
+  prSummary: Pick<PullRequestSummary, "updatedAt" | "headSha" | "draft">,
+  state: PrReviewState,
+  reviewOnOpen: boolean,
+): boolean {
+  if (!state.lastSeenUpdatedAt || state.lastSeenUpdatedAt !== prSummary.updatedAt) {
+    return false;
+  }
+  if (reviewOnOpen && !prSummary.draft && state.lastReviewedSha !== prSummary.headSha) {
+    return false;
+  }
+  return true;
 }

@@ -14,28 +14,46 @@ import {
 } from "@get-bb/plugin-sdk/testing";
 import { createPlugin } from "../server.ts";
 import type { GitHubClient } from "../src/github-client.ts";
-import type { PullRequestContext, SubmitReviewPayload, SubmitReviewResult } from "../src/types.ts";
+import type {
+  AuthMode,
+  PullRequestCommentsSnapshot,
+  PullRequestContext,
+  SubmitReviewPayload,
+  SubmitReviewResult,
+} from "../src/types.ts";
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+interface MockClientCounters {
+  getCommentsCalls: number;
+  getContextCalls: number;
+}
 
 function makeMockGitHubClient(
   pr: PullRequestContext,
   submitted: SubmitReviewPayload[],
+  options?: { mode?: AuthMode; botSlug?: string; updatedAt?: string; counters?: MockClientCounters },
 ): GitHubClient {
+  const mode = options?.mode ?? "github-app";
+  const botSlug = options?.botSlug ?? "review-bot";
+  const updatedAt = options?.updatedAt ?? "2026-01-01T12:00:00Z";
+  const counters = options?.counters ?? { getCommentsCalls: 0, getContextCalls: 0 };
+
   return {
-    mode: "github-app",
+    mode,
     async testAuth() {
       return {
-        mode: "github-app",
+        mode,
         ok: true,
-        login: "review-bot[bot]",
-        botSlug: "review-bot",
-        installations: [{ id: 1, account: pr.owner, targetType: "User" }],
+        login: mode === "github-app" ? `${botSlug}[bot]` : botSlug,
+        botSlug,
+        installations:
+          mode === "github-app" ? [{ id: 1, account: pr.owner, targetType: "User" }] : undefined,
         detail: "ok",
       };
     },
     async resolveBotSlug() {
-      return "review-bot";
+      return botSlug;
     },
     async listReposForOwners() {
       return [
@@ -62,19 +80,28 @@ function makeMockGitHubClient(
           htmlUrl: pr.htmlUrl,
           draft: pr.draft,
           isPrivate: pr.isPrivate,
-          updatedAt: "2026-01-01T12:00:00Z",
+          updatedAt,
         },
       ];
     },
+    async getPullRequestComments(): Promise<PullRequestCommentsSnapshot> {
+      counters.getCommentsCalls += 1;
+      return {
+        issueComments: pr.issueComments,
+        reviewComments: pr.reviewComments,
+      };
+    },
     async getPullRequestContext() {
+      counters.getContextCalls += 1;
       return pr;
     },
     async submitPullRequestReview(_owner, _repo, _num, payload): Promise<SubmitReviewResult> {
-      submitted.push(payload);
+      const effectiveEvent = mode === "gh-cli" ? "COMMENT" : payload.event;
+      submitted.push({ ...payload, event: effectiveEvent });
       return {
         id: 100 + submitted.length,
         htmlUrl: `${pr.htmlUrl}#pullrequestreview-${100 + submitted.length}`,
-        event: payload.event,
+        event: effectiveEvent,
         inlinePosted: payload.comments.length,
         inlineMovedToBody: 0,
       };
@@ -91,7 +118,7 @@ describe("bb plugin integration", () => {
     expect(scan.privateDependencies).toEqual([]);
   });
 
-  it("enforces fail-closed polling, runs isolated review, posts inline + summary, archives thread, and is idempotent", async () => {
+  it("enforces fail-closed polling, skips unchanged PRs, runs isolated review, posts inline + summary, archives thread, and is idempotent", async () => {
     const headSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const pr: PullRequestContext = {
       owner: "acme",
@@ -115,7 +142,8 @@ describe("bb plugin integration", () => {
           additions: 2,
           deletions: 1,
           changes: 3,
-          patch: "@@ -1,2 +1,3 @@\n export const margin = 60;\n-export const ttl = 0;\n+export const ttl = 540;\n+export const skew = 60;",
+          patch:
+            "@@ -1,2 +1,3 @@\n export const margin = 60;\n-export const ttl = 0;\n+export const ttl = 540;\n+export const skew = 60;",
         },
       ],
       issueComments: [
@@ -136,7 +164,8 @@ describe("bb plugin integration", () => {
     };
 
     const submitted: SubmitReviewPayload[] = [];
-    const mockClient = makeMockGitHubClient(pr, submitted);
+    const counters: MockClientCounters = { getCommentsCalls: 0, getContextCalls: 0 };
+    const mockClient = makeMockGitHubClient(pr, submitted, { counters });
 
     const reviewerJson = JSON.stringify({
       verdict: "can_merge",
@@ -170,7 +199,10 @@ describe("bb plugin integration", () => {
       },
       sdk: {
         projects: {
-          list: async () => [{ id: "proj_1", name: "Default" } as never],
+          list: async () => [
+            { id: "proj_repo", name: "Repo", kind: "standard" } as never,
+            { id: "proj_personal", name: "Personal", kind: "personal" } as never,
+          ],
         },
         threads: {
           spawn: async () => makeThreadResponse({ id: "thr_review_1" }),
@@ -195,17 +227,27 @@ describe("bb plugin integration", () => {
     expect(harness.inspection.sdk.callsTo("threads.spawn")).toHaveLength(0);
     expect(submitted).toHaveLength(0);
 
-    // 2. Enable allowlist and run poll via CLI.
+    // 2. Enable allowlist; first verify `poll --dry-run` does NOT mutate lastPollAt (F-06).
     await harness.behavior.setSettings({ allowedAuthors: "alice" });
+    const statusBeforeDry = JSON.parse((await harness.behavior.runCli(["status", "--json"])).stdout);
+    const pollDry = await harness.behavior.runCli(["poll", "--dry-run", "--json"]);
+    expect(pollDry.exitCode).toBe(0);
+    expect(JSON.parse(pollDry.stdout).reviewsTriggered).toBe(1);
+    expect(counters.getContextCalls).toBe(0); // F-07: dry-run never fetches heavy diffs
+    const statusAfterDry = JSON.parse((await harness.behavior.runCli(["status", "--json"])).stdout);
+    expect(statusAfterDry.lastPollAt).toBe(statusBeforeDry.lastPollAt);
+
+    // 3. Run real poll via CLI.
     const pollRes = await harness.behavior.runCli(["poll", "--json"]);
     expect(pollRes.exitCode).toBe(0);
-    const pollJson = JSON.parse(pollRes.stdout);
-    expect(pollJson.reviewsTriggered).toBe(1);
+    expect(JSON.parse(pollRes.stdout).reviewsTriggered).toBe(1);
+    expect(counters.getContextCalls).toBe(1);
 
-    // Verify spawn parameters (hidden, parentNotifications: off, provider/model/reasoningLevel)
+    // Verify spawn parameters (hidden, parentNotifications: off, prefers personal project, provider/model/reasoningLevel)
     const spawnCalls = harness.inspection.sdk.callsTo("threads.spawn");
     expect(spawnCalls).toHaveLength(1);
     const spawnArg = spawnCalls[0]![0] as Record<string, unknown>;
+    expect(spawnArg.projectId).toBe("proj_personal");
     expect(spawnArg.visibility).toBe("hidden");
     expect(spawnArg.parentNotifications).toBe("off");
     expect(spawnArg.providerId).toBe("claude-code");
@@ -225,13 +267,17 @@ describe("bb plugin integration", () => {
     expect(harness.inspection.sdk.callsTo("threads.archive")).toHaveLength(1);
     expect(harness.inspection.sdk.callsTo("threads.stop")).toHaveLength(1);
 
-    // 3. Idempotency: second poll on the same PR/comment triggers 0 new reviews.
+    // 4. Idempotency + unchanged-PR skip (F-07): second poll makes 0 comment/context fetches!
+    const commentsBefore = counters.getCommentsCalls;
+    const contextBefore = counters.getContextCalls;
     const pollRes2 = await harness.behavior.runCli(["poll", "--json"]);
     expect(pollRes2.exitCode).toBe(0);
     expect(JSON.parse(pollRes2.stdout).reviewsTriggered).toBe(0);
+    expect(counters.getCommentsCalls).toBe(commentsBefore);
+    expect(counters.getContextCalls).toBe(contextBefore);
     expect(harness.inspection.sdk.callsTo("threads.spawn")).toHaveLength(1);
 
-    // 4. Status and test-auth CLI commands work cleanly.
+    // 5. Status, test-auth, and dry-run review CLI commands work cleanly.
     const authRes = await harness.behavior.runCli(["test-auth", "--json"]);
     expect(authRes.exitCode).toBe(0);
     expect(JSON.parse(authRes.stdout).ok).toBe(true);
@@ -242,7 +288,6 @@ describe("bb plugin integration", () => {
     expect(statusJson.failClosedSafe).toBe(true);
     expect(statusJson.recentRuns).toHaveLength(1);
 
-    // 5. Dry-run CLI review runs reviewer thread and archives/stops it without posting to GitHub.
     const dryRes = await harness.behavior.runCli([
       "review",
       "https://github.com/acme/app/pull/12",
@@ -253,14 +298,107 @@ describe("bb plugin integration", () => {
     const dryJson = JSON.parse(dryRes.stdout);
     expect(dryJson.dryRun).toBe(true);
     expect(dryJson.bodyPreview).toContain(headSha);
-    expect(submitted).toHaveLength(1); // Still only 1 review posted to GitHub.
+    expect(submitted).toHaveLength(1);
     expect(harness.inspection.sdk.callsTo("threads.archive")).toHaveLength(2);
     expect(harness.inspection.sdk.callsTo("threads.stop")).toHaveLength(2);
 
     await harness.lifecycle.dispose();
   });
 
-  it("prevents concurrent double-claims on the same PR and cleans up failed threads", async () => {
+  it("works in gh-cli polling mode when operator is both gh api user and allowedAuthors (F-01)", async () => {
+    const headSha = "dddddddddddddddddddddddddddddddddddddddd";
+    const pr: PullRequestContext = {
+      owner: "alice",
+      repo: "tool",
+      number: 3,
+      title: "Обновить обработчик",
+      body: "Исправляет ретраи.",
+      author: "alice",
+      state: "open",
+      draft: false,
+      isPrivate: true,
+      headSha,
+      baseSha: "0000000000000000000000000000000000000000",
+      baseRef: "main",
+      headRef: "fix/retry",
+      htmlUrl: "https://github.com/alice/tool/pull/3",
+      files: [],
+      issueComments: [
+        {
+          id: "issue:900",
+          numericId: 900,
+          kind: "issue",
+          author: "alice",
+          authorType: "User",
+          body: "@alice",
+          createdAt: "2026-01-01T11:00:00Z",
+          updatedAt: "2026-01-01T11:00:00Z",
+        },
+      ],
+      reviewComments: [],
+      reviews: [],
+      repoGuidance: [],
+    };
+
+    const submitted: SubmitReviewPayload[] = [];
+    const mockClient = makeMockGitHubClient(pr, submitted, { mode: "gh-cli", botSlug: "alice" });
+
+    let capturedPrompt = "";
+    const { bb, harness } = createFakePluginHost({
+      pluginId: "pr-reviewer",
+      settings: {
+        authMode: "gh-cli",
+        owners: "alice",
+        allowedAuthors: "alice",
+        reviewLanguage: "auto",
+      },
+      sdk: {
+        projects: { list: async () => [{ id: "proj_1", name: "Personal", kind: "personal" } as never] },
+        threads: {
+          spawn: async (args) => {
+            capturedPrompt = String((args as { prompt?: string }).prompt ?? "");
+            return makeThreadResponse({ id: "thr_gh_1" });
+          },
+          wait: async () => ({
+            matched: true,
+            target: { kind: "status", status: "idle" },
+            threadId: "thr_gh_1",
+            thread: makeThreadResponse({ id: "thr_gh_1", status: "idle" }),
+          }),
+          output: async () => ({
+            output:
+              "```json\n" +
+              JSON.stringify({
+                verdict: "can_merge",
+                reply: "Готово!",
+                summary: "Замечаний нет.",
+                inlineComments: [],
+                coverage: ["Проверен diff."],
+                followUpQuestions: [],
+              }) +
+              "\n```",
+          }),
+          archive: async () => ({ archivedThreadIds: ["thr_gh_1"] } as never),
+          stop: async () => ({ ok: true }),
+        },
+      },
+    });
+
+    const plugin = createPlugin({ createClient: () => mockClient });
+    await plugin(bb);
+
+    const pollRes = await harness.behavior.runCli(["poll", "--json"]);
+    expect(pollRes.exitCode).toBe(0);
+    expect(JSON.parse(pollRes.stdout).reviewsTriggered).toBe(1);
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]!.event).toBe("COMMENT");
+    // F-02: bare "@alice" mention on a Russian PR falls back to Russian!
+    expect(capturedPrompt).toContain("natural Russian");
+
+    await harness.lifecycle.dispose();
+  });
+
+  it("prevents concurrent double-claims, deduplicates reviewOnOpen per headSha (F-06), and handles immediate post-spawn failure (F-03)", async () => {
     const headSha = "cccccccccccccccccccccccccccccccccccccccc";
     const pr: PullRequestContext = {
       owner: "acme",
@@ -296,7 +434,15 @@ describe("bb plugin integration", () => {
           list: async () => [{ id: "proj_1", name: "Default" } as never],
         },
         threads: {
-          spawn: async () => makeThreadResponse({ id: "thr_fail_1" }),
+          spawn: async () => {
+            // F-03: emit thread.failed right as spawn returns (held by core until spawn resolves)
+            const now = Date.now();
+            void harness.behavior.emitThreadEvent("thread.failed", {
+              thread: makeThreadResponse({ id: "thr_fail_fast", status: "error", createdAt: now }),
+              error: "Immediate provider failure",
+            });
+            return makeThreadResponse({ id: "thr_fail_fast", createdAt: now });
+          },
           wait: async ({ signal }) => {
             await new Promise<void>((_res, rej) => {
               signal?.addEventListener("abort", () => rej(new Error("aborted")), { once: true });
@@ -304,60 +450,66 @@ describe("bb plugin integration", () => {
             throw new Error("unreachable");
           },
           output: async () => ({ output: null }),
-          archive: async () => ({ archivedThreadIds: ["thr_fail_1"] } as never),
+          archive: async () => ({ archivedThreadIds: ["thr_fail_fast"] } as never),
           stop: async () => ({ ok: true }),
         },
       },
     });
 
-    // Test ReviewStateStore atomic concurrency claim directly on real KV
+    // Test ReviewStateStore atomic concurrency claim AND reviewOnOpen headSha dedup (F-06)
     const store = new ReviewStateStore(bb.storage.kv);
     const [c1, c2] = await Promise.all([
       store.tryClaimReview({
         owner: "acme",
         repo: "app",
         pullNumber: 99,
-        dedupKey: "k1",
-        commentIds: ["issue:1"],
+        dedupKey: `open:${headSha}`,
+        headSha,
+        commentIds: [],
         staleLockMs: 60_000,
       }),
       store.tryClaimReview({
         owner: "acme",
         repo: "app",
         pullNumber: 99,
-        dedupKey: "k1",
-        commentIds: ["issue:1"],
+        dedupKey: `open:${headSha}`,
+        headSha,
+        commentIds: [],
         staleLockMs: 60_000,
       }),
     ]);
     expect([c1.claimed, c2.claimed].sort()).toEqual([false, true]);
 
-    // Release claim and verify failed thread settles fast + still cleans up archive/stop.
     await store.completeClaim({
       owner: "acme",
       repo: "app",
       pullNumber: 99,
-      dedupKey: "k1",
-      succeeded: false,
+      dedupKey: `open:${headSha}`,
+      succeeded: true,
       headSha,
-      commentIds: ["issue:1"],
-      verdict: null,
+      commentIds: [],
+      verdict: "can_merge",
     });
 
+    // Second open-PR claim for the same headSha must be rejected after completion!
+    const dupOpen = await store.tryClaimReview({
+      owner: "acme",
+      repo: "app",
+      pullNumber: 99,
+      dedupKey: `open:${headSha}`,
+      headSha,
+      commentIds: [],
+      staleLockMs: 60_000,
+    });
+    expect(dupOpen).toEqual({ claimed: false, reason: "sha_already_reviewed" });
+
+    // F-03: verify immediate failure right after spawn fails fast (no 300s wait) and still cleans up
     const plugin = createPlugin({ createClient: () => makeMockGitHubClient(pr, []) });
     await plugin(bb);
 
-    const cliPromise = harness.behavior.runCli(["review", "acme/app#99"]);
-    // Wait a tick for threads.spawn and threads.wait to register
-    await new Promise((r) => setTimeout(r, 25));
-    await harness.behavior.emitThreadEvent("thread.failed", {
-      thread: makeThreadResponse({ id: "thr_fail_1", status: "error" }),
-      error: "Provider rate limit",
-    });
-
-    const cliRes = await cliPromise;
+    const cliRes = await harness.behavior.runCli(["review", "acme/app#99"]);
     expect(cliRes.exitCode).toBe(1);
-    expect(cliRes.stderr).toContain("Provider rate limit");
+    expect(cliRes.stderr).toContain("Immediate provider failure");
     expect(harness.inspection.sdk.callsTo("threads.archive")).toHaveLength(1);
     expect(harness.inspection.sdk.callsTo("threads.stop")).toHaveLength(1);
 

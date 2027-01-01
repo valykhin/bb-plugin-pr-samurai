@@ -23,6 +23,7 @@ export function emptyPrState(): PrReviewState {
     lastReviewedSha: null,
     lastReviewedAt: null,
     lastVerdict: null,
+    lastSeenUpdatedAt: null,
     inFlightKey: null,
     inFlightStartedAt: null,
   };
@@ -38,7 +39,7 @@ export function emptyMetaState(): PluginMetaState {
 
 /**
  * KV-backed state store with in-process serialization so parallel polls/CLI runs
- * never clobber idempotency records or duplicate a review for the same comment.
+ * never clobber idempotency records or duplicate a review for the same comment or headSha.
  */
 export class ReviewStateStore {
   private chain: Promise<unknown> = Promise.resolve();
@@ -64,21 +65,39 @@ export class ReviewStateStore {
       lastReviewedSha: typeof raw.lastReviewedSha === "string" ? raw.lastReviewedSha : null,
       lastReviewedAt: typeof raw.lastReviewedAt === "string" ? raw.lastReviewedAt : null,
       lastVerdict: (raw.lastVerdict as ReviewVerdict | null) ?? null,
+      lastSeenUpdatedAt: typeof raw.lastSeenUpdatedAt === "string" ? raw.lastSeenUpdatedAt : null,
       inFlightKey: typeof raw.inFlightKey === "string" ? raw.inFlightKey : null,
       inFlightStartedAt: typeof raw.inFlightStartedAt === "string" ? raw.inFlightStartedAt : null,
     };
   }
 
+  async markPrSeenUpdatedAt(
+    owner: string,
+    repo: string,
+    pullNumber: number,
+    updatedAt: string,
+  ): Promise<void> {
+    await this.serialize(async () => {
+      const key = prStateKey(owner, repo, pullNumber);
+      const state = await this.getPrState(owner, repo, pullNumber);
+      if (state.lastSeenUpdatedAt === updatedAt) return;
+      await this.kv.set(key, { ...state, lastSeenUpdatedAt: updatedAt });
+    });
+  }
+
   /**
    * Atomically claim an idempotent review run for a PR.
-   * Returns `false` if any triggering comment ID was already processed, or if another
-   * review is actively in flight for this PR (within the stale-lock window).
+   * Returns `false` if:
+   * - All triggering comment IDs were already processed;
+   * - A PR-open review (`commentIds.length === 0`) already succeeded for `headSha`;
+   * - Another review is actively in flight for this PR (within the stale-lock window).
    */
   async tryClaimReview(options: {
     owner: string;
     repo: string;
     pullNumber: number;
     dedupKey: string;
+    headSha?: string;
     commentIds: readonly string[];
     staleLockMs: number;
     nowMs?: number;
@@ -94,6 +113,8 @@ export class ReviewStateStore {
         if (allAlreadyProcessed) {
           return { claimed: false, reason: "comments_already_processed" };
         }
+      } else if (options.headSha && state.lastReviewedSha === options.headSha) {
+        return { claimed: false, reason: "sha_already_reviewed" };
       }
 
       if (state.inFlightKey && state.inFlightStartedAt) {
@@ -115,8 +136,8 @@ export class ReviewStateStore {
   }
 
   /**
-   * Mark a claimed review as finished: records processedCommentIds and headSha on success,
-   * and clears the in-flight lock unconditionally.
+   * Mark a claimed review as finished: records processedCommentIds, headSha, and updatedAt
+   * on success, and clears the in-flight lock unconditionally.
    */
   async completeClaim(options: {
     owner: string;
@@ -127,6 +148,7 @@ export class ReviewStateStore {
     headSha: string;
     commentIds: readonly string[];
     verdict: ReviewVerdict | null;
+    updatedAt?: string;
     nowMs?: number;
   }): Promise<void> {
     await this.serialize(async () => {
@@ -146,6 +168,8 @@ export class ReviewStateStore {
         lastReviewedSha: options.succeeded ? options.headSha : state.lastReviewedSha,
         lastReviewedAt: options.succeeded ? nowIso : state.lastReviewedAt,
         lastVerdict: options.succeeded ? options.verdict : state.lastVerdict,
+        lastSeenUpdatedAt:
+          options.succeeded && options.updatedAt ? options.updatedAt : state.lastSeenUpdatedAt,
         inFlightKey: state.inFlightKey === options.dedupKey ? null : state.inFlightKey,
         inFlightStartedAt: state.inFlightKey === options.dedupKey ? null : state.inFlightStartedAt,
       };

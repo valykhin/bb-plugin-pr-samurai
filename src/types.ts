@@ -86,10 +86,16 @@ export interface PullRequestContext {
   headRef: string;
   htmlUrl: string;
   files: PullRequestFile[];
+  filesPaginationTruncated?: boolean;
   issueComments: PullRequestComment[];
   reviewComments: PullRequestComment[];
   reviews: PullRequestReviewEntry[];
   repoGuidance: RepoGuidanceFile[];
+}
+
+export interface PullRequestCommentsSnapshot {
+  issueComments: PullRequestComment[];
+  reviewComments: PullRequestComment[];
 }
 
 export interface DiffLineEntry {
@@ -170,6 +176,7 @@ export interface PrReviewState {
   lastReviewedSha: string | null;
   lastReviewedAt: string | null;
   lastVerdict: ReviewVerdict | null;
+  lastSeenUpdatedAt: string | null;
   inFlightKey: string | null;
   inFlightStartedAt: string | null;
 }

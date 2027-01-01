@@ -85,11 +85,76 @@ describe("fail-closed author policy & trigger matching", () => {
     expect(matchesTrigger("нужно ревью безопасности", ["ревью"], "my-bot").matched).toBe(true);
   });
 
-  it("detects Russian vs English automatically when reviewLanguage=auto", () => {
+  it("detects Russian vs English automatically including bare @mentions and empty primary fallback (F-02)", () => {
     expect(resolveReviewLanguage("auto", "@bot посмотри, пожалуйста, обработку ошибок")).toBe("ru");
     expect(resolveReviewLanguage("auto", "@bot please check race conditions in cache")).toBe("en");
+    // Bare mention and synthetic empty primary fall back to PR title/body
+    expect(resolveReviewLanguage("auto", "@my-review-bot", "Добавить кэш для токенов")).toBe("ru");
+    expect(resolveReviewLanguage("auto", "", "Исправить утечку памяти в воркере")).toBe("ru");
+    expect(resolveReviewLanguage("auto", "[on src/a.ts:12] @my-review-bot[bot]", "Ревью конфига")).toBe(
+      "ru",
+    );
     expect(resolveReviewLanguage("en", "Привет, посмотри")).toBe("en");
     expect(resolveReviewLanguage("ru", "Please review")).toBe("ru");
+  });
+
+  it("supports gh-cli mode where operator shares login with gh api user without self-trigger loops (F-01)", () => {
+    const pr = makePr({
+      author: "alice",
+      reviews: [
+        {
+          id: 1,
+          author: "alice",
+          authorType: "User",
+          state: "COMMENTED",
+          body: "Review body\n<!-- bb-pr-reviewer:sha=1111111111111111111111111111111111111111:verdict=needs_changes -->",
+          commitId: "1111111111111111111111111111111111111111",
+          submittedAt: "2026-01-01T10:00:00Z",
+        },
+      ],
+      reviewComments: [
+        {
+          id: "review:10",
+          numericId: 10,
+          kind: "review",
+          author: "alice",
+          authorType: "User",
+          body: "**[limited]** Check null\n<!-- bb-pr-reviewer:inline -->",
+          createdAt: "2026-01-01T10:00:01Z",
+          updatedAt: "2026-01-01T10:00:01Z",
+          path: "src/cache.ts",
+          line: 12,
+        },
+      ],
+      issueComments: [
+        {
+          id: "issue:11",
+          numericId: 11,
+          kind: "issue",
+          author: "alice",
+          authorType: "User",
+          body: "@alice please re-check after fix",
+          createdAt: "2026-01-01T10:05:00Z",
+          updatedAt: "2026-01-01T10:05:00Z",
+        },
+      ],
+    });
+
+    // In gh-cli mode, botSlug is "alice": own marker-bearing inline comment is ignored,
+    // while alice's human comment triggers cleanly!
+    const batch = collectPendingTrigger(
+      pr,
+      emptyPrState(),
+      { allowedAuthors: ["alice"], triggerPatterns: ["@bot", "/check/i"], reviewOnOpen: false },
+      "alice",
+      "gh-cli",
+    );
+    expect(batch).not.toBeNull();
+    expect(batch!.commentIds).toEqual(["issue:11"]);
+
+    // Dialogue classifies marker-bearing review/inline comments as reviewer-bot and human comment as pr-author.
+    const dialogue = buildPrDialogue(pr, "alice", { authMode: "gh-cli" });
+    expect(dialogue.map((d) => d.role)).toEqual(["reviewer-bot", "reviewer-bot", "pr-author"]);
   });
 
   it("coalesces multiple unprocessed allowed comments and skips processed comment IDs", () => {

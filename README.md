@@ -127,7 +127,7 @@ bb pr-reviewer poll
 | `reviewOnOpen` | `false` | Auto-review non-draft PRs by `allowedAuthors` once per new `headSha`. |
 | `persona` | _(senior engineer)_ | Reviewer tone and conversational style instructions. |
 | `reviewLanguage` | `auto` | `auto`, `en`, or `ru`. |
-| `projectId` | _(first project)_ | BB project where hidden reviewer threads are spawned. |
+| `projectId` | _(personal / first project)_ | BB project where hidden reviewer threads are spawned. For strongest isolation, select bb's Personal project or a dedicated empty/scratch project (defaults to Personal when available). |
 | `providerId` | `""` | Optional BB agent provider override. |
 | `model` | `""` | Optional model override. |
 | `reasoningLevel` | `""` | Optional reasoning level override (e.g. `medium`, `high`). |

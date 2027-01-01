@@ -196,4 +196,96 @@ describe("GitHub client adapters & review parser", () => {
     expect(plain.verdict).toBe("comment_only");
     expect(plain.summary).toContain("Looks mostly clean");
   });
+
+  it("parses fenced JSON containing inline triple-backtick code suggestions and preceding brace prose (F-05)", () => {
+    const raw = [
+      "Checked {config} and error handling:",
+      "```json",
+      JSON.stringify({
+        verdict: "needs_changes",
+        reply: "Found one edge case.",
+        summary: "Guard empty input.",
+        inlineComments: [
+          {
+            path: "src/a.ts",
+            line: 2,
+            side: "RIGHT",
+            severity: "limited",
+            body: "Use:\n```ts\nreturn null;\n```",
+          },
+        ],
+        coverage: ["Checked diff"],
+        followUpQuestions: [],
+      }),
+      "```",
+    ].join("\n");
+
+    const parsed = parseReviewerOutput(raw);
+    expect(parsed.rawFallback).toBe(false);
+    expect(parsed.verdict).toBe("needs_changes");
+    expect(parsed.inlineComments).toHaveLength(1);
+    expect(parsed.inlineComments[0]!.body).toContain("```ts");
+  });
+
+  it("discovers private org repos via orgs/ endpoint and paginates comments in GhCliClient (F-04)", async () => {
+    const page1Comments = Array.from({ length: 100 }, (_, i) => ({
+      id: i + 1,
+      body: `old comment ${i + 1}`,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      user: { login: "alice", type: "User" },
+    }));
+    const page2Comments = [
+      {
+        id: 101,
+        body: "@alice please review page 2",
+        created_at: "2026-01-02T00:00:00Z",
+        updated_at: "2026-01-02T00:00:00Z",
+        user: { login: "alice", type: "User" },
+      },
+    ];
+
+    const client = new GhCliClient(undefined, async (args) => {
+      const endpoint = args[args.length - 1]!;
+      if (endpoint === "user") {
+        return { exitCode: 0, stdout: JSON.stringify({ login: "alice" }), stderr: "" };
+      }
+      if (endpoint.startsWith("orgs/my-org/repos") && endpoint.includes("&page=1")) {
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify([
+            {
+              name: "secret-svc",
+              full_name: "my-org/secret-svc",
+              private: true,
+              archived: false,
+              disabled: false,
+              default_branch: "main",
+              owner: { login: "my-org" },
+            },
+          ]),
+          stderr: "",
+        };
+      }
+      if (endpoint.includes("/issues/404/comments") && endpoint.includes("&page=1")) {
+        return { exitCode: 0, stdout: JSON.stringify(page1Comments), stderr: "" };
+      }
+      if (endpoint.includes("/issues/404/comments") && endpoint.includes("&page=2")) {
+        return { exitCode: 0, stdout: JSON.stringify(page2Comments), stderr: "" };
+      }
+      if (endpoint.includes("/pulls/404/comments")) {
+        return { exitCode: 0, stdout: "[]", stderr: "" };
+      }
+      return { exitCode: 1, stdout: "", stderr: "gh: Not Found (HTTP 404)" };
+    });
+
+    const repos = await client.listReposForOwners(["my-org"], [], []);
+    expect(repos).toHaveLength(1);
+    expect(repos[0]!.fullName).toBe("my-org/secret-svc");
+    expect(repos[0]!.isPrivate).toBe(true);
+
+    const comments = await client.getPullRequestComments("my-org", "secret-svc", 404);
+    expect(comments.issueComments).toHaveLength(101);
+    expect(comments.issueComments[100]!.id).toBe("issue:101");
+  });
 });

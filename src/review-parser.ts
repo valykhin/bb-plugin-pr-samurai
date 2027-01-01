@@ -30,7 +30,7 @@ const reviewerJsonSchema = z.object({
   followUpQuestions: z.array(z.string()).default([]),
 });
 
-const FENCED_JSON_RE = /```(?:json)?\s*\r?\n([\s\S]*?)```/gi;
+const FENCED_JSON_RE = /```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```(?=[ \t]*(?:\r?\n|$))/gi;
 
 /**
  * Parse structured reviewer output from the BB agent's final assistant reply.
@@ -131,6 +131,7 @@ export function formatReviewForGitHub(options: {
   rulesUsed: readonly string[];
   truncatedFiles: readonly string[];
   binaryOrPatchlessFiles: readonly string[];
+  filesPaginationTruncated?: boolean;
 }): FormattedGitHubReview {
   const {
     parsed,
@@ -141,6 +142,7 @@ export function formatReviewForGitHub(options: {
     rulesUsed,
     truncatedFiles,
     binaryOrPatchlessFiles,
+    filesPaginationTruncated,
   } = options;
 
   const { validInline, fallbackToSummary } = partitionInlineComments(
@@ -197,6 +199,13 @@ export function formatReviewForGitHub(options: {
       ru
         ? `Применённые правила: ${rulesUsed.join(", ")}`
         : `Rules applied: ${rulesUsed.join(", ")}`,
+    );
+  }
+  if (filesPaginationTruncated) {
+    coverageItems.push(
+      ru
+        ? "Список файлов PR достиг лимита пагинации (загружены только первые 300 файлов)."
+        : "PR file list hit the pagination cap (only the first 300 files were fetched).",
     );
   }
   if (truncatedFiles.length > 0) {
