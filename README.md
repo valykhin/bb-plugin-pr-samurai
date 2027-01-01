@@ -18,7 +18,7 @@
 
 <p align="center">
   <a href="#quick-start-2-minutes">Quick Start</a> ·
-  <a href="#github-app-setup-5-steps-no-webhooks">GitHub App</a> ·
+  <a href="#github-app-setup-1-click-or-manual-no-webhooks">GitHub App</a> ·
   <a href="#the-bushido-code">Bushido Code</a> ·
   <a href="#security-permissions--cost">Security</a> ·
   <a href="#cli--settings-reference">Reference</a> ·
@@ -111,9 +111,24 @@ Detail: Authenticated via gh CLI as @your-github-username (fallback mode: review
 
 ---
 
-## GitHub App Setup (5 steps, no webhooks)
+## GitHub App Setup (1-click or manual, no webhooks)
 
-Use a personal GitHub App so reviews post as `pr-samurai[bot]` (or your custom app slug) with real **`APPROVE`**, **`REQUEST_CHANGES`**, and **`COMMENT`** statuses — without exposing any port or webhook URL.
+Use a personal GitHub App so reviews post as `pr-samurai[bot]` (or your custom app slug) with real **`APPROVE`**, **`REQUEST_CHANGES`**, and **`COMMENT`** statuses — without exposing any permanent port or webhook URL.
+
+### Option A — 1-click automated setup (recommended)
+
+PR Samurai ships the official **GitHub App Manifest Flow** built in:
+
+```bash
+bb pr-samurai setup-app --name my-pr-samurai
+```
+
+1. Open the printed local URL (or expose it remotely with `bb connect expose <port>`).
+2. Click **Create GitHub App on GitHub** — permissions (`Contents: read`, `Issues: write`, `Pull requests: write`) and `Webhook: off` are pre-filled automatically.
+3. GitHub returns the `App ID` and `.pem` key directly to bb; PR Samurai saves the key (`0600` under `~/.bb/secrets/`), updates plugin settings (`authMode=github-app`, `appId`, `privateKeyPath`), and opens a **1-click Install App** link.
+4. Verify with `bb pr-samurai test-auth` and enable polling when ready: `bb plugin config pr-samurai set pollingEnabled true`.
+
+### Option B — Manual setup (5 steps)
 
 1. **Create the App:** open **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**. Name it (e.g. `pr-samurai` or `my-pr-samurai`), set any Homepage URL, and optionally upload [`assets/avatar.png`](assets/avatar.png) as the app avatar.
 2. **Disable Webhooks:** uncheck **Webhook → Active** (PR Samurai polls from bb locally).
@@ -176,6 +191,7 @@ bb plugin config pr-samurai set pollingEnabled true
 
 | Command | Purpose |
 |---|---|
+| `bb pr-samurai setup-app [--name <name>] [--org <org>] [--port <n>] [--status\|--stop] [--json]` | 1-click GitHub App setup via the official GitHub App Manifest Flow (auto-saves `.pem` + bb settings, webhooks disabled). |
 | `bb pr-samurai test-auth [--json]` | Live-verify GitHub App JWT/installations or `gh` CLI auth without posting. |
 | `bb pr-samurai status [--json]` | Inspect auth mode, polling readiness, fail-closed `allowedAuthors`, persona preset, active concurrency, and recent runs. |
 | `bb pr-samurai poll [--dry-run] [--json]` | Run one immediate polling pass across configured owners/repos (still enforces `allowedAuthors`). |

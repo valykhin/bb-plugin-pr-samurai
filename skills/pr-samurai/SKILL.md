@@ -9,6 +9,7 @@ Use `bb pr-samurai` to run on-demand GitHub PR reviews, trigger a poll pass, ver
 
 ## Commands
 
+- `bb pr-samurai setup-app [--name <name>] [--org <org>] [--port <n>] [--status|--stop] [--json]` — launch the 1-click GitHub App Manifest Flow (saves `.pem` locally with `0600` permissions and updates bb plugin settings automatically).
 - `bb pr-samurai test-auth [--json]` — verify GitHub App JWT/installations or `gh` CLI authentication without posting to GitHub.
 - `bb pr-samurai status [--json]` — show auth mode, polling readiness, fail-closed `allowedAuthors` state, persona preset, active concurrency, and recent runs.
 - `bb pr-samurai poll [--dry-run] [--json]` — run one immediate polling pass across configured owners/repos. Still enforces `allowedAuthors` fail-closed policy.

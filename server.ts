@@ -16,6 +16,7 @@ import {
   parsePullRequestRef,
   type GitHubClient,
 } from "./src/github-client.ts";
+import { GitHubAppSetupManager } from "./src/github-app-setup.ts";
 import { PLUGIN_IDENTITY } from "./src/identity.ts";
 import { ReviewRunner } from "./src/reviewer-runner.ts";
 import { ReviewStateStore } from "./src/state-store.ts";
@@ -29,6 +30,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
     const settings = bb.settings.define(SETTINGS_DESCRIPTORS);
     const store = new ReviewStateStore(bb.storage.kv);
     const runner = new ReviewRunner(bb, store);
+    const setupManager = new GitHubAppSetupManager();
     const disposeController = new AbortController();
 
     let cachedClientKey = "";
@@ -112,6 +114,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
 
     bb.onDispose(() => {
       disposeController.abort();
+      void setupManager.stop();
       cachedClient = null;
       cachedClientKey = "";
     });
@@ -418,6 +421,158 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 );
               }
               return { exitCode: result.ok ? 0 : 1, stdout: lines.join("\n") + "\n" };
+            },
+          }),
+          "setup-app": cliCommand({
+            summary: "1-click GitHub App setup via the official GitHub App Manifest Flow (no webhooks)",
+            options: {
+              name: {
+                type: "string",
+                description: "Desired GitHub App name (default: pr-samurai)",
+              },
+              org: {
+                type: "string",
+                description: "Create the App under a GitHub organization instead of your personal account",
+              },
+              port: {
+                type: "integer",
+                min: 0,
+                max: 65535,
+                description: "Loopback TCP port to listen on (0 = auto-pick free port)",
+              },
+              "public-url": {
+                type: "string",
+                description: "Explicit public origin (e.g. from `bb connect expose <port>`) for redirect_url",
+              },
+              "key-path": {
+                type: "string",
+                description: "Destination path for the downloaded .pem file (default: ~/.bb/secrets/<slug>.pem)",
+              },
+              timeout: {
+                type: "integer",
+                min: 30,
+                max: 900,
+                description: "Auto-shutdown timeout in seconds (default: 600)",
+              },
+              "no-save": {
+                type: "boolean",
+                description: "Save the .pem file without modifying bb plugin settings",
+              },
+              status: {
+                type: "boolean",
+                description: "Show status of the current or most recent setup-app session",
+              },
+              stop: {
+                type: "boolean",
+                description: "Stop any running setup-app callback server",
+              },
+              json: {
+                type: "boolean",
+                description: "Emit machine-readable JSON",
+              },
+            },
+            run: async (input) => {
+              if (input.options.stop) {
+                await setupManager.stop();
+                const payload = { ok: true, status: setupManager.getStatus().status };
+                return {
+                  exitCode: 0,
+                  stdout: input.options.json
+                    ? JSON.stringify(payload, null, 2) + "\n"
+                    : "GitHub App setup server stopped.\n",
+                };
+              }
+
+              if (input.options.status) {
+                const state = setupManager.getStatus();
+                if (input.options.json) {
+                  return { exitCode: 0, stdout: JSON.stringify(state, null, 2) + "\n" };
+                }
+                if (state.status === "idle") {
+                  return { exitCode: 0, stdout: "Setup status: idle (no active setup session).\n" };
+                }
+                if (state.status === "waiting") {
+                  return {
+                    exitCode: 0,
+                    stdout: [
+                      `Setup status: waiting for GitHub callback`,
+                      `Local URL: ${state.localUrl}`,
+                      ...(state.publicUrl ? [`Public URL: ${state.publicUrl}`] : []),
+                      `Port: ${state.port}`,
+                      `App name: ${state.appName}${state.org ? ` (org: ${state.org})` : ""}`,
+                      `Expires at: ${state.expiresAt}`,
+                    ].join("\n") + "\n",
+                  };
+                }
+                if (state.status === "completed") {
+                  const r = state.result;
+                  return {
+                    exitCode: 0,
+                    stdout: [
+                      `Setup status: completed`,
+                      `App: @${r.slug}[bot] (App ID: ${r.appId})`,
+                      `Private key saved: ${r.privateKeyPath}`,
+                      `BB settings saved: ${r.settingsSaved ? "yes" : "no"}`,
+                      `Install App URL: ${r.installUrl}`,
+                      `App settings URL: ${r.htmlUrl}`,
+                    ].join("\n") + "\n",
+                  };
+                }
+                return {
+                  exitCode: 1,
+                  stdout: `Setup status: failed\nError: ${state.error}\n`,
+                };
+              }
+
+              try {
+                const started = await setupManager.start({
+                  appName: input.options.name,
+                  org: input.options.org,
+                  port: input.options.port,
+                  publicUrl: input.options["public-url"],
+                  keyPath: input.options["key-path"],
+                  timeoutSeconds: input.options.timeout,
+                  saveSettings: !input.options["no-save"],
+                  onCompleted: async (result) => {
+                    const current = await readConfig();
+                    const patch: Record<string, string | null> = {
+                      authMode: "github-app",
+                      appId: result.appId,
+                      privateKeyPath: result.privateKeyPath,
+                      privateKeyPem: null,
+                      botLogin: result.slug,
+                    };
+                    if (result.ownerLogin) {
+                      if (current.owners.length === 0) patch.owners = result.ownerLogin;
+                      if (current.allowedAuthors.length === 0) {
+                        patch.allowedAuthors = result.ownerLogin;
+                      }
+                    }
+                    await settings.experimental_set(patch);
+                    cachedClient = null;
+                    cachedClientKey = "";
+                  },
+                });
+
+                if (input.options.json) {
+                  return { exitCode: 0, stdout: JSON.stringify(started, null, 2) + "\n" };
+                }
+
+                const lines = [
+                  `GitHub App 1-click setup server started on 127.0.0.1:${started.port}`,
+                  `Open in browser: ${started.publicUrl ?? started.localUrl}`,
+                  `App name: ${started.appName}${started.org ? ` (org: ${started.org})` : ""}`,
+                  `Expires at: ${started.expiresAt}`,
+                  "",
+                  `Using bb remotely? Run \`bb connect expose ${started.port}\` and open the shared HTTPS URL instead.`,
+                  `Check progress anytime with \`bb ${PLUGIN_IDENTITY.cliName} setup-app --status\`.`,
+                ];
+                return { exitCode: 0, stdout: lines.join("\n") + "\n" };
+              } catch (err) {
+                throw new PluginCliError(err instanceof Error ? err.message : String(err), {
+                  code: "setup_app_failed",
+                });
+              }
             },
           }),
         },
