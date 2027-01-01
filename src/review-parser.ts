@@ -14,41 +14,126 @@ import type {
   ReviewVerdict,
 } from "./types.ts";
 
-const inlineCommentSchema = z.object({
-  path: z.string().min(1),
-  line: z.coerce.number().int().positive(),
-  side: z.enum(["LEFT", "RIGHT"]).default("RIGHT"),
-  startLine: z.coerce.number().int().positive().optional(),
-  severity: z.enum(["blocking", "limited", "cosmetic", "question"]).default("limited"),
-  body: z.string().min(1),
-});
+const VALID_SEVERITIES = new Set<FindingSeverity>(["blocking", "limited", "cosmetic", "question"]);
+const VALID_AXIS_STATES = new Set([
+  "ok",
+  "findings",
+  "recommendations",
+  "findings + recommendations",
+  "not applicable",
+  "not checked",
+] as const);
 
-const generalFindingSchema = z.object({
-  severity: z.enum(["blocking", "limited", "cosmetic", "question"]).default("limited"),
-  area: z.string().min(1),
-  body: z.string().min(1),
-});
+function normalizeSeverity(raw: unknown): FindingSeverity {
+  const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (VALID_SEVERITIES.has(s as FindingSeverity)) return s as FindingSeverity;
+  if (s === "critical" || s === "blocker" || s === "high") return "blocking";
+  if (s === "medium" || s === "major" || s === "important") return "limited";
+  if (s === "minor" || s === "low" || s === "nit") return "cosmetic";
+  return "limited";
+}
 
-const fiveAxisEntrySchema = z.object({
-  axis: z.string().min(1),
-  state: z
-    .enum([
-      "ok",
-      "findings",
-      "recommendations",
-      "findings + recommendations",
-      "not applicable",
-      "not checked",
-    ])
-    .default("ok"),
-  takeaway: z.string().min(1),
-});
+function normalizeAxisState(
+  raw: unknown,
+): "ok" | "findings" | "recommendations" | "findings + recommendations" | "not applicable" | "not checked" {
+  const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (VALID_AXIS_STATES.has(s as never)) {
+    return s as "ok" | "findings" | "recommendations" | "findings + recommendations" | "not applicable" | "not checked";
+  }
+  if (s.includes("finding") && s.includes("recommend")) return "findings + recommendations";
+  if (s.includes("finding") || s.includes("issue")) return "findings";
+  if (s.includes("recommend")) return "recommendations";
+  if (s.includes("not applicable") || s === "n/a") return "not applicable";
+  if (s.includes("not checked") || s.includes("skipped")) return "not checked";
+  return "ok";
+}
 
-const earlierCommentStatusSchema = z.object({
-  item: z.string().min(1),
-  state: z.enum(["resolved", "still open", "answered"]).default("resolved"),
-  note: z.string().optional(),
-});
+function normalizeEarlierState(raw: unknown): "resolved" | "still open" | "answered" {
+  const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (s === "still open" || s === "open" || s === "unresolved") return "still open";
+  if (s === "answered" || s === "discussed" || s === "acknowledged") return "answered";
+  return "resolved";
+}
+
+function firstNonEmptyString(...values: unknown[]): string {
+  for (const v of values) {
+    if (typeof v === "string" && v.trim()) return v.trim();
+  }
+  return "";
+}
+
+const inlineCommentSchema = z
+  .unknown()
+  .transform((raw) => {
+    if (!raw || typeof raw !== "object") return null;
+    const obj = raw as Record<string, unknown>;
+    const path = firstNonEmptyString(obj.path, obj.file);
+    const lineNum = Number(obj.line);
+    const body = firstNonEmptyString(obj.body, obj.comment, obj.message);
+    if (!path || !Number.isInteger(lineNum) || lineNum <= 0 || !body) return null;
+    const sideRaw = typeof obj.side === "string" ? obj.side.trim().toUpperCase() : "RIGHT";
+    const side: "LEFT" | "RIGHT" = sideRaw === "LEFT" ? "LEFT" : "RIGHT";
+    const startRaw = obj.startLine !== undefined ? Number(obj.startLine) : NaN;
+    const startLine = Number.isInteger(startRaw) && startRaw > 0 ? startRaw : undefined;
+    return {
+      path,
+      line: lineNum,
+      side,
+      startLine,
+      severity: normalizeSeverity(obj.severity),
+      body,
+    };
+  });
+
+const generalFindingSchema = z
+  .unknown()
+  .transform((raw) => {
+    if (!raw || typeof raw !== "object") return null;
+    const obj = raw as Record<string, unknown>;
+    const area = firstNonEmptyString(obj.area, obj.location, obj.path, obj.id, "General");
+    const body = firstNonEmptyString(obj.body, obj.finding, obj.description, obj.message);
+    if (!body) return null;
+    return {
+      severity: normalizeSeverity(obj.severity),
+      area,
+      body,
+    };
+  });
+
+const fiveAxisEntrySchema = z
+  .unknown()
+  .transform((raw) => {
+    if (!raw || typeof raw !== "object") return null;
+    const obj = raw as Record<string, unknown>;
+    const axis = firstNonEmptyString(obj.axis, obj.name, obj.title);
+    const takeaway = firstNonEmptyString(obj.takeaway, obj.summary, obj.note, obj.details);
+    if (!axis || !takeaway) return null;
+    return {
+      axis,
+      state: normalizeAxisState(obj.state ?? obj.status),
+      takeaway,
+    };
+  });
+
+const earlierCommentStatusSchema = z
+  .unknown()
+  .transform((raw) => {
+    if (typeof raw === "string" && raw.trim()) {
+      return { item: raw.trim(), state: "resolved" as const, note: undefined };
+    }
+    if (!raw || typeof raw !== "object") return null;
+    const obj = raw as Record<string, unknown>;
+    const id = firstNonEmptyString(obj.id);
+    const label = firstNonEmptyString(obj.item, obj.area, obj.title, obj.location);
+    const item = id && label && !label.startsWith(id) ? `${id}: ${label}` : label || id;
+    if (!item) return null;
+    const note = firstNonEmptyString(obj.note, obj.evidence, obj.details, obj.reason) || undefined;
+    return {
+      item,
+      state: normalizeEarlierState(obj.state ?? obj.status),
+      note,
+    };
+  });
 
 const tolerantString = z
   .union([z.string(), z.null(), z.undefined()])
@@ -68,12 +153,12 @@ const tolerantStringArray = z
   ])
   .default([]);
 
-function tolerantArray<T extends z.ZodTypeAny>(itemSchema: T) {
+function tolerantObjectArray<T>(itemSchema: z.ZodType<T | null>) {
   return z
     .union([
-      z.array(itemSchema),
-      z.null().transform(() => [] as Array<z.infer<T>>),
-      z.undefined().transform(() => [] as Array<z.infer<T>>),
+      z.array(itemSchema).transform((items) => items.filter((x): x is T => x !== null)),
+      z.null().transform(() => [] as T[]),
+      z.undefined().transform(() => [] as T[]),
     ])
     .default([]);
 }
@@ -82,12 +167,12 @@ const reviewerJsonSchema = z.object({
   verdict: z.enum(["can_merge", "needs_changes", "blocked", "comment_only"]),
   reply: tolerantString,
   summary: tolerantString,
-  fiveAxisSummary: tolerantArray(fiveAxisEntrySchema),
-  generalFindings: tolerantArray(generalFindingSchema),
-  inlineComments: tolerantArray(inlineCommentSchema),
+  fiveAxisSummary: tolerantObjectArray(fiveAxisEntrySchema),
+  generalFindings: tolerantObjectArray(generalFindingSchema),
+  inlineComments: tolerantObjectArray(inlineCommentSchema),
   missingTests: tolerantStringArray,
   recommendations: tolerantStringArray,
-  earlierComments: tolerantArray(earlierCommentStatusSchema),
+  earlierComments: tolerantObjectArray(earlierCommentStatusSchema),
   coverage: tolerantStringArray,
   followUpQuestions: tolerantStringArray,
 });

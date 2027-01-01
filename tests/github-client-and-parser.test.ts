@@ -591,4 +591,47 @@ describe("GitHub client adapters & review parser", () => {
     expect(parsed.missingTests).toEqual(["Add regression test for empty input"]);
     expect(parsed.recommendations).toEqual([]);
   });
+
+  it("normalizes synonym keys in earlierComments ({ id, area, status, evidence }) and bare JSON without code fences", () => {
+    const bareJson = JSON.stringify({
+      verdict: "can_merge",
+      reply: "@valykhin Как хорошо закалённый клинок, этот PR держит форму.",
+      summary: "All 5 findings resolved.",
+      fiveAxisSummary: [],
+      inlineComments: [],
+      earlierComments: [
+        {
+          id: "F-01",
+          area: "src/github-app-setup.ts — publicUrl validation",
+          status: "resolved",
+          evidence: "Validated in start() lines 392-400.",
+        },
+        {
+          id: "F-02",
+          area: "app.tsx — reasoningLevel",
+          status: "still open",
+          details: "Still needs reset.",
+        },
+      ],
+      coverage: "Checked app.tsx and src/github-app-setup.ts.",
+      followUpQuestions: [],
+    });
+
+    const parsed = parseReviewerOutput(bareJson);
+    expect(parsed.rawFallback).toBe(false);
+    expect(parsed.verdict).toBe("can_merge");
+    expect(parsed.earlierComments).toEqual([
+      {
+        item: "F-01: src/github-app-setup.ts — publicUrl validation",
+        state: "resolved",
+        note: "Validated in start() lines 392-400.",
+      },
+      {
+        item: "F-02: app.tsx — reasoningLevel",
+        state: "still open",
+        note: "Still needs reset.",
+      },
+    ]);
+    expect(parsed.coverage).toEqual(["Checked app.tsx and src/github-app-setup.ts."]);
+  });
 });
