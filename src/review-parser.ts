@@ -5,6 +5,8 @@ import type {
   AuthMode,
   DiffLineMap,
   FallbackInlineComment,
+  FindingSeverity,
+  GeneralFinding,
   GitHubInlineComment,
   GitHubReviewEvent,
   ParsedReviewOutput,
@@ -21,14 +23,28 @@ const inlineCommentSchema = z.object({
   body: z.string().min(1),
 });
 
+const generalFindingSchema = z.object({
+  severity: z.enum(["blocking", "limited", "cosmetic", "question"]).default("limited"),
+  area: z.string().min(1),
+  body: z.string().min(1),
+});
+
 const reviewerJsonSchema = z.object({
   verdict: z.enum(["can_merge", "needs_changes", "blocked", "comment_only"]),
   reply: z.string().default(""),
   summary: z.string().default(""),
+  generalFindings: z.array(generalFindingSchema).default([]),
   inlineComments: z.array(inlineCommentSchema).default([]),
   coverage: z.array(z.string()).default([]),
   followUpQuestions: z.array(z.string()).default([]),
 });
+
+const SEVERITY_ORDER: Record<FindingSeverity, number> = {
+  blocking: 0,
+  limited: 1,
+  cosmetic: 2,
+  question: 3,
+};
 
 const FENCE_OPEN_RE = /^[ \t]*(`{3,})([^`\r\n]*)$/;
 
@@ -102,6 +118,11 @@ export function parseReviewerOutput(rawOutput: string): ParsedReviewOutput {
           verdict: checked.data.verdict,
           reply: checked.data.reply.trim(),
           summary: checked.data.summary.trim(),
+          generalFindings: checked.data.generalFindings.map((f) => ({
+            severity: f.severity,
+            area: f.area.trim(),
+            body: f.body.trim(),
+          })),
           inlineComments: checked.data.inlineComments.map((c) => ({
             path: c.path,
             line: c.line,
@@ -125,6 +146,7 @@ export function parseReviewerOutput(rawOutput: string): ParsedReviewOutput {
     verdict: "comment_only",
     reply: "",
     summary: trimmed,
+    generalFindings: [],
     inlineComments: [],
     coverage: ["Reviewer returned unstructured text; posted as a general COMMENT review."],
     followUpQuestions: [],
@@ -195,6 +217,15 @@ export function formatReviewForGitHub(options: {
     lines.push(parsed.reply, "");
   }
 
+  const allStructuredFindings = buildStructuredFindingRows(
+    parsed.inlineComments,
+    parsed.generalFindings,
+    validInline,
+    fallbackToSummary,
+  );
+  const counts = countBySeverity(allStructuredFindings);
+  const severitySummary = formatSeverityCounts(counts, ru);
+
   const verdictLabel = formatVerdictBadge(parsed.verdict, ru);
   const eventNote =
     authMode === "gh-cli" && parsed.verdict !== "comment_only"
@@ -205,7 +236,25 @@ export function formatReviewForGitHub(options: {
 
   lines.push(
     `**${ru ? "Вердикт" : "Verdict"}:** ${verdictLabel}${eventNote} · **HEAD:** \`${headSha}\``,
+    `**${ru ? "Находки" : "Findings"}:** ${severitySummary}`,
   );
+
+  if (allStructuredFindings.length > 0) {
+    lines.push(
+      "",
+      `### ${ru ? "Находки по критичности" : "Findings by Severity"}`,
+      "",
+      ru
+        ? "| Критичность | Место | Замечание |"
+        : "| Severity | Location | Finding |",
+      "|---|---|---|",
+    );
+    for (const row of allStructuredFindings) {
+      lines.push(
+        `| ${formatSeverityLabel(row.severity, ru)} | ${escapeTableCell(row.location)} | ${escapeTableCell(row.summary)} |`,
+      );
+    }
+  }
 
   if (parsed.summary) {
     lines.push("", `### ${ru ? "Общие замечания" : "Summary"}`, "", parsed.summary);
@@ -214,7 +263,7 @@ export function formatReviewForGitHub(options: {
   if (fallbackToSummary.length > 0) {
     lines.push(
       "",
-      `### ${ru ? "Дополнительные замечания по файлам (вне diff hunk)" : "Additional file notes (outside diff hunks)"}`,
+      `### ${ru ? "Подробности замечаний вне diff hunk" : "Details for notes outside diff hunks"}`,
       "",
     );
     for (const item of fallbackToSummary) {
@@ -304,4 +353,98 @@ function formatVerdictBadge(verdict: ReviewVerdict, ru: boolean): string {
 
 function formatFallbackLine(item: FallbackInlineComment): string {
   return `- **[${item.severity}]** \`${item.path}:${item.line}\` (${item.side}, ${item.reason}): ${item.body}`;
+}
+
+interface StructuredFindingRow {
+  severity: FindingSeverity;
+  location: string;
+  summary: string;
+}
+
+function buildStructuredFindingRows(
+  inlineCandidates: readonly ParsedReviewOutput["inlineComments"][number][],
+  generalFindings: readonly GeneralFinding[],
+  validInline: readonly GitHubInlineComment[],
+  fallbackToSummary: readonly FallbackInlineComment[],
+): StructuredFindingRow[] {
+  const rows: StructuredFindingRow[] = [];
+
+  // Map valid inline comments back to their severity via candidate order & coordinates.
+  const validSet = new Set(validInline.map((c) => `${c.path}:${c.line}:${c.side}`));
+  const fallbackSet = new Set(fallbackToSummary.map((c) => `${c.path}:${c.line}:${c.side}`));
+
+  for (const c of inlineCandidates) {
+    const cleanPath = c.path.trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
+    const strippedPath =
+      cleanPath.startsWith("a/") || cleanPath.startsWith("b/") ? cleanPath.slice(2) : cleanPath;
+    const range = c.startLine && c.startLine < c.line ? `${c.startLine}-${c.line}` : `${c.line}`;
+    const key = `${strippedPath}:${c.line}:${c.side}`;
+    const anchorNote = validSet.has(key)
+      ? "inline"
+      : fallbackSet.has(key)
+        ? "outside hunk"
+        : "inline";
+    rows.push({
+      severity: c.severity,
+      location: `\`${strippedPath}:${range}\` (${anchorNote})`,
+      summary: summarizeForTable(c.body),
+    });
+  }
+
+  for (const g of generalFindings) {
+    rows.push({
+      severity: g.severity,
+      location: `\`${g.area}\``,
+      summary: summarizeForTable(g.body),
+    });
+  }
+
+  rows.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
+  return rows;
+}
+
+function countBySeverity(rows: readonly StructuredFindingRow[]): Record<FindingSeverity, number> {
+  const counts: Record<FindingSeverity, number> = {
+    blocking: 0,
+    limited: 0,
+    cosmetic: 0,
+    question: 0,
+  };
+  for (const r of rows) counts[r.severity] += 1;
+  return counts;
+}
+
+function formatSeverityCounts(counts: Record<FindingSeverity, number>, ru: boolean): string {
+  const total = counts.blocking + counts.limited + counts.cosmetic + counts.question;
+  if (total === 0) {
+    return ru ? "0 замечаний" : "0 findings";
+  }
+  const parts: string[] = [];
+  if (counts.blocking > 0) parts.push(`\`blocking\`: ${counts.blocking}`);
+  if (counts.limited > 0) parts.push(`\`limited\`: ${counts.limited}`);
+  if (counts.cosmetic > 0) parts.push(`\`cosmetic\`: ${counts.cosmetic}`);
+  if (counts.question > 0) parts.push(`\`question\`: ${counts.question}`);
+  return parts.join(" · ");
+}
+
+function formatSeverityLabel(severity: FindingSeverity, ru: boolean): string {
+  switch (severity) {
+    case "blocking":
+      return ru ? "**`blocking`** (критично)" : "**`blocking`**";
+    case "limited":
+      return ru ? "**`limited`** (важно)" : "**`limited`**";
+    case "cosmetic":
+      return "`cosmetic`";
+    case "question":
+      return "`question`";
+  }
+}
+
+function summarizeForTable(body: string): string {
+  const oneLine = body.replace(/\r?\n+/g, " ").replace(/\s+/g, " ").trim();
+  return oneLine.length > 220 ? `${oneLine.slice(0, 217)}...` : oneLine;
+}
+
+function escapeTableCell(value: string): string {
+  return value.replace(/\|/g, "\\|");
 }

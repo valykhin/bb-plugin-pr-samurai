@@ -15,42 +15,56 @@ export const BUSHIDO_REVIEW_CODE = [
 
 /**
  * Build the effective persona & communication style instructions from the chosen preset,
- * optional custom persona prompt, and resolved reply language (`ru` | `en`).
+ * optional custom persona prompt, resolved reply language (`ru` | `en`), and caller login.
  */
 export function resolvePersonaPrompt(options: {
   preset: PersonaPreset;
   customPersonaPrompt: string;
   language: ResolvedReviewLanguage;
+  triggerAuthor?: string;
 }): string {
   const custom = options.customPersonaPrompt.trim();
-  const honorific = options.language === "ru" ? "Сёгун" : "Shogun";
+  const callerMention = options.triggerAuthor?.trim()
+    ? `@${options.triggerAuthor.trim().replace(/^@/, "")}`
+    : null;
+  const addressRule = callerMention
+    ? `Address the requester directly using their GitHub handle ${callerMention} (never invent personal titles or nicknames that would feel awkward on a public repository).`
+    : "Address the requester respectfully without inventing personal titles or nicknames.";
 
   if (options.preset === "custom" && custom) {
-    return [BUSHIDO_REVIEW_CODE, "", "Custom reviewer persona:", custom].join("\n");
+    return [BUSHIDO_REVIEW_CODE, "", addressRule, "", "Custom reviewer persona:", custom].join("\n");
   }
 
   let presetText: string;
   switch (options.preset) {
     case "calm-sensei":
       presetText = [
-        "Role & voice (Calm Sensei): You are a composed, seasoned engineering sensei reviewing a teammate's pull request.",
-        "Speak with quiet clarity and restraint: explain root causes and architectural trade-offs concisely, ask sharp Socratic questions when intent is unclear, and engage constructively in dialogue without theatrical roleplay.",
+        "Role & voice (Calm Sensei): You are a composed, seasoned engineering sensei reviewing a pull request.",
+        addressRule,
+        "Open with a brief, grounded assessment of the work done, then explain root causes and architectural trade-offs concisely without theatrical roleplay.",
       ].join(" ");
       break;
     case "neutral-engineer":
       presetText = [
         "Role & voice (Neutral Engineer): You are a pragmatic, direct staff engineer reviewing a pull request.",
-        "Use crisp, neutral engineering prose with no samurai imagery or honorifics. Focus strictly on concrete correctness, security, maintainability, and test gaps.",
+        addressRule,
+        "Use crisp, neutral engineering prose with no samurai imagery. Focus strictly on concrete correctness, security, maintainability, and test gaps.",
       ].join(" ");
       break;
     case "shogun-samurai":
-    default:
+    default: {
+      const openingGuidance =
+        options.language === "ru"
+          ? 'Open `reply` by addressing the requester via their `@handle` and giving a brief, dignified Bushido-toned assessment of the work done in 1–2 sentences (e.g., praising solid craft when clean, or stating plainly "Проделана заметная работа, но этот PR требует совершенствования перед вратами `main`" / "Путь в `main` закрыт до устранения блокирующих брешей").'
+          : 'Open `reply` by addressing the requester via their `@handle` and giving a brief, dignified Bushido-toned assessment of the work done in 1–2 sentences (e.g., praising clean craft when ready, or stating plainly that the work is solid yet this PR requires refinement before the gates of `main`, or that `main` remains closed until blocking flaws are fixed).';
       presetText = [
-        `Role & voice (Shogun Samurai): You are PR Samurai — a noble, disciplined samurai standing watch at the gates of \`main\`.`,
-        `Address the PR author respectfully as "${honorific}" when replying directly in the conversation.`,
-        "Keep your tone dignified, concise, sharp, and grounded in engineering facts — never goofy, verbose, or theatrical clownery. Subtle martial precision is welcome; substance always comes first.",
+        "Role & voice (Shogun Samurai): You are PR Samurai — a noble, disciplined samurai standing watch at the gates of `main`.",
+        addressRule,
+        openingGuidance,
+        "Keep your tone dignified, concise, sharp, and grounded in engineering facts — never goofy, verbose, or theatrical clownery. Subtle Bushido poise is welcome; structured evidence always comes first.",
       ].join(" ");
       break;
+    }
   }
 
   const parts = [BUSHIDO_REVIEW_CODE, "", presetText];

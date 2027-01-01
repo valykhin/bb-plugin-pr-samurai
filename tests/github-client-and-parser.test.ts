@@ -187,7 +187,10 @@ describe("GitHub client adapters & review parser", () => {
     expect(formatted.comments).toHaveLength(1);
     expect(formatted.relocatedInlineCount).toBe(1);
     expect(formatted.body).toContain(sha);
-    expect(formatted.body).toContain("src/a.ts:99");
+    expect(formatted.body).toContain("### Находки по критичности");
+    expect(formatted.body).toContain("**`limited`** (важно)");
+    expect(formatted.body).toContain("`src/a.ts:2` (inline)");
+    expect(formatted.body).toContain("`src/a.ts:99` (outside hunk)");
     expect(formatted.body).toContain("repo:AGENTS.md");
 
     // Plain prose fallback
@@ -389,5 +392,83 @@ describe("GitHub client adapters & review parser", () => {
     expect(second.login).toBe("bob");
     await expect(client.testAuth()).rejects.toThrow(/not logged into/);
     expect(call).toBe(3);
+  });
+
+  it("deduplicates owners case-insensitively and loads AGENTS.md from trusted baseSha instead of headSha", async () => {
+    const requestedEndpoints: string[] = [];
+    const client = new GhCliClient(undefined, async (args) => {
+      const endpoint = args[args.length - 1]!;
+      requestedEndpoints.push(endpoint);
+      if (endpoint === "user") {
+        return { exitCode: 0, stdout: JSON.stringify({ login: "operator" }), stderr: "" };
+      }
+      if (endpoint.startsWith("orgs/Acme/repos")) {
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify([
+            {
+              name: "app",
+              full_name: "Acme/app",
+              private: false,
+              archived: false,
+              disabled: false,
+              default_branch: "main",
+              owner: { login: "Acme" },
+            },
+          ]),
+          stderr: "",
+        };
+      }
+      if (endpoint === "repos/Acme/app/pulls/5") {
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            number: 5,
+            title: "External PR",
+            body: "",
+            state: "open",
+            draft: false,
+            html_url: "https://github.com/Acme/app/pull/5",
+            updated_at: "2026-01-01T00:00:00Z",
+            user: { login: "contributor" },
+            head: { sha: "head111111111111111111111111111111111111", ref: "feat/x" },
+            base: { sha: "base000000000000000000000000000000000000", ref: "main", repo: { private: false } },
+          }),
+          stderr: "",
+        };
+      }
+      if (endpoint.includes("/contents/AGENTS.md?ref=base000000000000000000000000000000000000")) {
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            type: "file",
+            encoding: "base64",
+            content: Buffer.from("Trusted base rule", "utf8").toString("base64"),
+          }),
+          stderr: "",
+        };
+      }
+      if (
+        endpoint.includes("/pulls/5/files") ||
+        endpoint.includes("/issues/5/comments") ||
+        endpoint.includes("/pulls/5/comments") ||
+        endpoint.includes("/pulls/5/reviews")
+      ) {
+        return { exitCode: 0, stdout: "[]", stderr: "" };
+      }
+      return { exitCode: 1, stdout: "", stderr: "gh: Not Found (HTTP 404)" };
+    });
+
+    const repos = await client.listReposForOwners(["Acme", "acme"], ["acme/app"], []);
+    expect(repos.map((r) => r.fullName)).toEqual(["Acme/app"]);
+    expect(requestedEndpoints.filter((e) => e.startsWith("orgs/"))).toHaveLength(1);
+
+    const ctx = await client.getPullRequestContext("Acme", "app", 5);
+    expect(ctx.repoGuidance).toEqual([{ path: "AGENTS.md", content: "Trusted base rule" }]);
+    expect(
+      requestedEndpoints.some((e) =>
+        e.includes("/contents/AGENTS.md?ref=head111111111111111111111111111111111111"),
+      ),
+    ).toBe(false);
   });
 });

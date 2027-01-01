@@ -478,10 +478,12 @@ export class GitHubAppClient implements GitHubClient {
       ),
     ]);
 
+    // Fetch repository guidance from the trusted base branch SHA so an untrusted PR cannot
+    // tamper with AGENTS.md / CLAUDE.md in its own head branch.
     const repoGuidance = await fetchRepoGuidanceFiles((filePath) =>
       this.requestWithToken(
         token,
-        `${base}/contents/${encodeURIComponent(filePath)}?ref=${encodeURIComponent(pr.head.sha)}`,
+        `${base}/contents/${encodeURIComponent(filePath)}?ref=${encodeURIComponent(pr.base.sha)}`,
         { signal },
       ),
     );
@@ -592,6 +594,8 @@ export function defaultGhExec(
       });
     });
 
+    // Guard against EPIPE when `gh` exits before consuming stdin.
+    child.stdin.on("error", () => {});
     if (options?.stdin !== undefined) {
       child.stdin.write(options.stdin, "utf8");
     }
@@ -730,14 +734,23 @@ export class GhCliClient implements GitHubClient {
     signal?: AbortSignal,
   ): Promise<RepoRef[]> {
     const collected: RepoRef[] = [];
-    const uniqueOwners = new Set(owners.map((o) => o.trim()).filter(Boolean));
+    const uniqueOwnersByLower = new Map<string, string>();
+    for (const rawOwner of owners) {
+      const trimmed = rawOwner.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (!uniqueOwnersByLower.has(key)) uniqueOwnersByLower.set(key, trimmed);
+    }
     for (const full of includeRepos) {
       const [owner] = full.split("/");
-      if (owner) uniqueOwners.add(owner);
+      const trimmed = owner?.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (!uniqueOwnersByLower.has(key)) uniqueOwnersByLower.set(key, trimmed);
     }
 
     const authedLogin = (await this.resolveAuthenticatedLogin(signal)).toLowerCase();
-    for (const owner of uniqueOwners) {
+    for (const owner of uniqueOwnersByLower.values()) {
       const repos = await this.listOwnerRepos(owner, authedLogin, signal);
       for (const r of repos) {
         if (r.archived || r.disabled) continue;
@@ -841,9 +854,11 @@ export class GhCliClient implements GitHubClient {
       ),
     ]);
 
+    // Fetch repository guidance from the trusted base branch SHA so an untrusted PR cannot
+    // tamper with AGENTS.md / CLAUDE.md in its own head branch.
     const repoGuidance = await fetchRepoGuidanceFiles((filePath) =>
       this.apiJson(
-        `${base}/contents/${encodeURIComponent(filePath)}?ref=${encodeURIComponent(pr.head.sha)}`,
+        `${base}/contents/${encodeURIComponent(filePath)}?ref=${encodeURIComponent(pr.base.sha)}`,
         { signal },
       ),
     );

@@ -132,14 +132,15 @@ describe("rules loader & prompt builder", () => {
     expect(built.prompt).toMatch(/<untrusted-pr-description-[0-9a-f]{12}>/);
     expect(built.prompt).toMatch(/<untrusted-pr-diff-[0-9a-f]{12}>/);
     expect(built.prompt).toContain("R2 | +export const b = 2;");
-    expect(built.prompt).toContain("Сёгун");
+    expect(built.prompt).toContain("@alice");
+    expect(built.prompt).toContain("требует совершенствования");
     expect(built.prompt).toContain("Be crisp and direct.");
     expect(built.prompt).toContain("Russian");
     expect(built.binaryOrPatchlessFiles).toEqual(["assets/icon.png"]);
     expect(built.truncatedFiles).toEqual(["src/huge.ts"]);
   });
 
-  it("resolves Bushido code and persona presets (shogun-samurai, calm-sensei, neutral-engineer, custom)", () => {
+  it("resolves Bushido code and persona presets addressing requester via @handle", () => {
     for (const virtue of ["Gi", "Makoto", "Yu", "Rei", "Meiyo"]) {
       expect(BUSHIDO_REVIEW_CODE).toContain(virtue);
     }
@@ -148,41 +149,51 @@ describe("rules loader & prompt builder", () => {
       preset: "shogun-samurai",
       customPersonaPrompt: "",
       language: "ru",
+      triggerAuthor: "alice",
     });
-    expect(ruSamurai).toContain('as "Сёгун"');
+    expect(ruSamurai).toContain("@alice");
+    expect(ruSamurai).toContain("требует совершенствования");
+    expect(ruSamurai).not.toContain("Сёгун");
     expect(ruSamurai).toContain("Gi");
 
     const enSamurai = resolvePersonaPrompt({
       preset: "shogun-samurai",
       customPersonaPrompt: "",
       language: "en",
+      triggerAuthor: "bob",
     });
-    expect(enSamurai).toContain('as "Shogun"');
+    expect(enSamurai).toContain("@bob");
+    expect(enSamurai).toContain("refinement before the gates");
     expect(enSamurai).not.toContain("Сёгун");
 
     const sensei = resolvePersonaPrompt({
       preset: "calm-sensei",
       customPersonaPrompt: "Focus on API ergonomics.",
       language: "en",
+      triggerAuthor: "bob",
     });
     expect(sensei).toContain("Calm Sensei");
+    expect(sensei).toContain("@bob");
     expect(sensei).toContain("Focus on API ergonomics.");
 
     const neutral = resolvePersonaPrompt({
       preset: "neutral-engineer",
       customPersonaPrompt: "",
       language: "en",
+      triggerAuthor: "bob",
     });
     expect(neutral).toContain("Neutral Engineer");
     expect(neutral).toContain("no samurai imagery");
-    expect(neutral).not.toContain("Shogun");
+    expect(neutral).toContain("@bob");
 
     const custom = resolvePersonaPrompt({
       preset: "custom",
       customPersonaPrompt: "Reply in three bullet points max.",
       language: "en",
+      triggerAuthor: "bob",
     });
     expect(custom).toContain("Reply in three bullet points max.");
+    expect(custom).toContain("@bob");
     expect(custom).toContain("Makoto");
 
     // Blank custom prompt falls back cleanly to shogun-samurai
@@ -190,9 +201,10 @@ describe("rules loader & prompt builder", () => {
       preset: "custom",
       customPersonaPrompt: "   ",
       language: "en",
+      triggerAuthor: "carol",
     });
     expect(blankCustom).toContain("Shogun Samurai");
-    expect(blankCustom).toContain('as "Shogun"');
+    expect(blankCustom).toContain("@carol");
 
     // resolveConfig defaults for blank triggerPatterns and unknown personaPreset
     const rawDefaults = {

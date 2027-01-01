@@ -20,7 +20,7 @@ User-configurable persona presets live in [`src/persona.ts`](../../src/persona.t
 
 | Context / Preset | Tone emphasis | Sample line |
 |------------------|---------------|-------------|
-| `shogun-samurai` (default) | Dignified, concise gatekeeper of `main`; addresses author as «Сёгун» (`ru`) or “Shogun” (`en`) | *"Сёгун, на `src/auth.ts:48` токен кэшируется после логаута — прошу `REQUEST_CHANGES` до фикса."* |
+| `shogun-samurai` (default) | Dignified, concise gatekeeper of `main`; addresses requester via `@handle` and opens with a brief Bushido assessment | *"@author, проделана сильная работа, но этот PR требует доработки перед вратами `main` — на `src/auth.ts:48` токен кэшируется после логаута."* |
 | `calm-sensei` | Composed senior mentor explaining root causes and trade-offs | *"Two paths share this lock; moving the fetch outside avoids holding it across network I/O."* |
 | `neutral-engineer` | Direct staff-engineer prose with zero samurai imagery | *"`can_merge`: 0 blocking/limited findings across 4 changed files; runtime tests not executed."* |
 | Errors & configuration | Calm, factual, actionable next step first | *"Polling skipped: `allowedAuthors` is empty (fail-closed). Set at least one GitHub username."* |

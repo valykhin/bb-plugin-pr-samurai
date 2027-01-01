@@ -40,14 +40,22 @@
 > > **[limited]** `testAuth()` reads `this.cachedLogin` on the reused client instance, so after `gh auth logout` or `gh auth switch` it still returns `OK` without querying `gh api user`. Pass `{ bypassCache: true }` and clear `this.cachedLogin` on failure.
 >
 > General comment:
-> > Сёгун, основная логика чистая, но `testAuth()` не ловит разлогин на переиспользуемом клиенте — прошу правку перед мержем.
-> > **Coverage:** Checked diff of `src/github-client.ts` and `tests/github-client-and-parser.test.ts` against `AGENTS.md`. Runtime GitHub API calls were not executed (read-only static diff review).
+> > @author, проделана сильная работа, но этот PR требует доработки перед вратами `main` — `testAuth()` не ловит разлогин на переиспользуемом клиенте.
+> >
+> > **Вердикт:** `needs_changes` · **HEAD:** `19c52c080c47ac60b8a76597302ae84c88c1e7bf`
+> > **Находки:** `limited`: 1
+> >
+> > | Критичность | Место | Замечание |
+> > |---|---|---|
+> > | **`limited`** (важно) | `src/github-client.ts:665` (inline) | `testAuth()` читает закэшированный логин после разлогина — нужен `{ bypassCache: true }` |
+> >
+> > **Покрытие (Coverage):** проверен дифф `src/github-client.ts` и `tests/github-client-and-parser.test.ts` по `AGENTS.md`. Живые запросы к GitHub API не выполнялись.
 >
 > **@author** (after pushing fix commit `f6cec76`):
 > `@pr-samurai поправил с bypassCache и добавил тест — посмотри ещё раз.`
 >
 > **@pr-samurai[bot]** — `APPROVE` · `HEAD: f6cec76b3f771ae53d548c624fac6704421e2bc2`
-> > Сёгун, кэш сбрасывается корректно, тест фиксирует смену аккаунта и отказ. Ворота в `main` открыты (`can_merge`).
+> > @author, достойная работа — кэш сбрасывается чисто, тест закрывает смену аккаунта и отказ. Ворота в `main` открыты (`can_merge`).
 
 ---
 
@@ -136,11 +144,11 @@ bb plugin config pr-samurai set pollingEnabled true
 
 | Setting | Options / Default | Behavior |
 |---|---|---|
-| `personaPreset` | **`shogun-samurai`** *(default)*, `calm-sensei`, `neutral-engineer`, `custom` | `shogun-samurai` addresses the author as «Сёгун» (`ru`) or “Shogun” (`en`); `calm-sensei` uses a restrained mentor voice; `neutral-engineer` uses plain staff-engineer prose with zero samurai imagery. |
+| `personaPreset` | **`shogun-samurai`** *(default)*, `calm-sensei`, `neutral-engineer`, `custom` | `shogun-samurai` addresses the requester by `@handle` and opens with a brief, dignified Bushido assessment of the PR; `calm-sensei` uses a restrained mentor voice; `neutral-engineer` uses plain staff-engineer prose with zero samurai imagery. |
 | `customPersonaPrompt` | `""` (max 4096 chars) | Appended to the active preset, or replaces the preset voice when `personaPreset=custom`. |
 | `triggerPatterns` | `@pr-samurai` and `@bot` *(one per line)* | Supports case-insensitive `@handle` mention boundaries, plain substrings, or `/regex/flags`. |
 | `reviewLanguage` | **`auto`** *(default)*, `en`, `ru` | `auto` replies in the language of the triggering comment (or `--focus`, falling back to PR title/body for bare `@pr-samurai` mentions). |
-| `castframePath` | `""` | Optional local Castframe checkout path; loads `code-review` + `engineering-review-axes` and/or `document-review` matching the diff's file types, alongside repo `AGENTS.md`/`CLAUDE.md` fetched at `headSha`. |
+| `castframePath` | `""` | Optional local Castframe checkout path; loads `code-review` + `engineering-review-axes` and/or `document-review` matching the diff's file types, alongside repo `AGENTS.md`/`CLAUDE.md` fetched from the trusted base branch. |
 
 ---
 
@@ -149,7 +157,7 @@ bb plugin config pr-samurai set pollingEnabled true
 | Boundary | What PR Samurai does |
 |---|---|
 | **Fail-closed polling** | `pollingEnabled` defaults to `false`. While `allowedAuthors` is empty, scheduled polling and `bb pr-samurai poll` refuse to trigger reviews so external commenters on public repos cannot consume quota. |
-| **Strictly read-only** | Fetches PR metadata, diffs, comments, reviews, and `AGENTS.md`/`CLAUDE.md` via GitHub API at the exact 40-char `headSha`. Never clones, checks out, or executes PR code. |
+| **Strictly read-only** | Fetches PR metadata, diffs, comments, and reviews at the exact 40-char `headSha`, and reads `AGENTS.md`/`CLAUDE.md` from the trusted `baseSha`. Never clones, checks out, or executes PR code. |
 | **Untrusted-data framing** | All PR titles, bodies, comments, diffs, and repo guidance files are wrapped in per-prompt random nonce tags (`<untrusted-pr-*-<nonce>>`). |
 | **Isolated bb threads** | Spawns hidden bb threads (`visibility: "hidden"`, `parentNotifications: "off"`), defaults to bb's Personal project when `projectId` is unset, and archives + stops every worker thread in `finally`. |
 | **Credentials & local state** | Local `.pem` path or bb `0600` secret setting (`privateKeyPem`); RS256 JWTs signed in-process via Node's built-in `node:crypto` with zero third-party JWT libraries. Per-PR idempotency state (`processedCommentIds`, `lastReviewedSha`, `lastSeenUpdatedAt`, in-flight lock) is stored in `bb.storage.kv`. |

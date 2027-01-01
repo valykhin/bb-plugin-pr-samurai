@@ -138,10 +138,17 @@ export interface FallbackInlineComment {
   reason: string;
 }
 
+export interface GeneralFinding {
+  severity: FindingSeverity;
+  area: string;
+  body: string;
+}
+
 export interface ParsedReviewOutput {
   verdict: ReviewVerdict;
   reply: string;
   summary: string;
+  generalFindings: GeneralFinding[];
   inlineComments: InlineCommentCandidate[];
   coverage: string[];
   followUpQuestions: string[];

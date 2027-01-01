@@ -393,9 +393,9 @@ describe("bb plugin integration", () => {
     expect(JSON.parse(pollRes.stdout).reviewsTriggered).toBe(1);
     expect(submitted).toHaveLength(1);
     expect(submitted[0]!.event).toBe("COMMENT");
-    // F-02: bare "@alice" mention on a Russian PR falls back to Russian with Shogun honorific!
+    // F-02: bare "@alice" mention on a Russian PR falls back to Russian and addresses @alice!
     expect(capturedPrompt).toContain("natural Russian");
-    expect(capturedPrompt).toContain("Сёгун");
+    expect(capturedPrompt).toContain("@alice");
 
     // F-02 hardening: --focus in Russian on an English PR switches review language to Russian
     const enPr: PullRequestContext = {
