@@ -197,16 +197,15 @@
   }
 
   .hero-frame svg {
-    display: block;
     width: 100%;
     height: auto;
     border-radius: var(--radius-sm);
   }
 
-  .hero-light-only { display: block; }
-  .hero-dark-only { display: none; }
-  [data-theme="dark"] .hero-light-only { display: none; }
-  [data-theme="dark"] .hero-dark-only { display: block; }
+  .hero-frame svg.hero-light-only { display: block; }
+  .hero-frame svg.hero-dark-only { display: none; }
+  [data-theme="dark"] .hero-frame svg.hero-light-only { display: none; }
+  [data-theme="dark"] .hero-frame svg.hero-dark-only { display: block; }
 
   .swatch-grid {
     display: grid;
