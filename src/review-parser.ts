@@ -621,10 +621,6 @@ function formatVerdictBadge(verdict: ReviewVerdict, ru: boolean): string {
   }
 }
 
-function formatFallbackLine(item: FallbackInlineComment): string {
-  return `- **[${item.severity}]** \`${item.path}:${item.line}\` (${item.side}, ${item.reason}): ${item.body}`;
-}
-
 interface StructuredFindingRow {
   severity: FindingSeverity;
   location: string;

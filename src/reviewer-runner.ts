@@ -453,17 +453,21 @@ export class ReviewRunner {
       }
 
       if (managesClaim) {
-        await this.store.completeClaim({
-          owner,
-          repo,
-          pullNumber,
-          dedupKey,
-          succeeded,
-          headSha,
-          commentIds,
-          verdict: finalVerdict,
-          updatedAt: options.prUpdatedAt,
-        });
+        try {
+          await this.store.completeClaim({
+            owner,
+            repo,
+            pullNumber,
+            dedupKey,
+            succeeded,
+            headSha,
+            commentIds,
+            verdict: finalVerdict,
+            updatedAt: options.prUpdatedAt,
+          });
+        } catch (e) {
+          this.bb.log.warn(`Failed to complete review claim for ${fullRepo}#${pullNumber}: ${String(e)}`);
+        }
       }
 
       releaseSlot?.();
@@ -504,69 +508,63 @@ export class ReviewRunner {
       options.worker.reasoningLevel ?? options.config.reasoningLevel ?? null;
     let contextTokens: number | null = null;
 
-    try {
-      const threadGet = this.bb.sdk.threads.get;
-      if (typeof threadGet === "function") {
-        const info = (await threadGet({
-          threadId: options.threadId,
-          signal: options.signal,
-        })) as {
+    const [infoRes, execRes, headRes] = await Promise.allSettled([
+      Promise.resolve().then(() =>
+        typeof this.bb.sdk.threads.get === "function"
+          ? this.bb.sdk.threads.get({ threadId: options.threadId, signal: options.signal })
+          : null,
+      ),
+      Promise.resolve().then(() =>
+        typeof this.bb.sdk.threads.defaultExecutionOptions === "function"
+          ? this.bb.sdk.threads.defaultExecutionOptions({
+              threadId: options.threadId,
+              signal: options.signal,
+            })
+          : null,
+      ),
+      Promise.resolve().then(() =>
+        typeof this.bb.sdk.threads.experimental_headState === "function"
+          ? this.bb.sdk.threads.experimental_headState({
+              threadId: options.threadId,
+              signal: options.signal,
+            })
+          : null,
+      ),
+    ]);
+
+    if (infoRes.status === "fulfilled" && infoRes.value) {
+      const info = infoRes.value as {
+        providerId?: string | null;
+        model?: string | null;
+        reasoningLevel?: string | null;
+        execution?: {
           providerId?: string | null;
           model?: string | null;
           reasoningLevel?: string | null;
-          execution?: {
-            providerId?: string | null;
-            model?: string | null;
-            reasoningLevel?: string | null;
-          } | null;
-        };
-        harness = info.providerId ?? info.execution?.providerId ?? harness;
-        model = info.model ?? info.execution?.model ?? model;
-        reasoningLevel = info.reasoningLevel ?? info.execution?.reasoningLevel ?? reasoningLevel;
-      }
-    } catch {
-      // Best-effort metadata read; never fail the review if unavailable.
+        } | null;
+      };
+      harness = info.providerId ?? info.execution?.providerId ?? harness;
+      model = info.model ?? info.execution?.model ?? model;
+      reasoningLevel = info.reasoningLevel ?? info.execution?.reasoningLevel ?? reasoningLevel;
     }
 
-    try {
-      const execOptsFn = this.bb.sdk.threads.defaultExecutionOptions;
-      if (typeof execOptsFn === "function") {
-        const execOpts = await execOptsFn({
-          threadId: options.threadId,
-          signal: options.signal,
-        });
-        if (execOpts) {
-          if (execOpts.model) model = execOpts.model;
-          if (execOpts.reasoningLevel) reasoningLevel = execOpts.reasoningLevel;
-        }
-      }
-    } catch {
-      // Best-effort execution options read; never fail the review if unavailable.
+    if (execRes.status === "fulfilled" && execRes.value) {
+      if (execRes.value.model) model = execRes.value.model;
+      if (execRes.value.reasoningLevel) reasoningLevel = execRes.value.reasoningLevel;
     }
 
-    try {
-      const headStateFn = this.bb.sdk.threads.experimental_headState;
-      if (typeof headStateFn === "function") {
-        const head = await headStateFn({
-          threadId: options.threadId,
-          signal: options.signal,
-        });
-        const usage = head?.contextWindowUsage;
-        if (usage) {
-          if (
-            typeof usage.usedTokens === "number" &&
-            Number.isFinite(usage.usedTokens) &&
-            usage.usedTokens > 0
-          ) {
-            contextTokens = usage.usedTokens;
-          }
-          if (usage.snapshot?.model) {
-            model = usage.snapshot.model;
-          }
-        }
+    if (headRes.status === "fulfilled" && headRes.value?.contextWindowUsage) {
+      const usage = headRes.value.contextWindowUsage;
+      if (
+        typeof usage.usedTokens === "number" &&
+        Number.isFinite(usage.usedTokens) &&
+        usage.usedTokens > 0
+      ) {
+        contextTokens = usage.usedTokens;
       }
-    } catch {
-      // Best-effort token usage read; never fail the review if unavailable.
+      if (usage.snapshot?.model) {
+        model = usage.snapshot.model;
+      }
     }
 
     return {
@@ -594,7 +592,11 @@ export class ReviewRunner {
 
     const controller = new AbortController();
     const onParentAbort = () => controller.abort();
-    parentSignal?.addEventListener("abort", onParentAbort, { once: true });
+    if (parentSignal?.aborted) {
+      controller.abort();
+    } else {
+      parentSignal?.addEventListener("abort", onParentAbort, { once: true });
+    }
 
     let settledNotice: ThreadSettlementNotice | null = null;
     const settlementPromise = new Promise<ThreadSettlementNotice>((resolveNotice) => {
