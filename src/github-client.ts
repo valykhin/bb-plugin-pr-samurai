@@ -296,7 +296,7 @@ export class GitHubAppClient implements GitHubClient {
           mode: this.mode,
           ok: false,
           login: `${slug}[bot]`,
-          botSlug: slug,
+          botSlug: this.explicitBotLogin ?? slug,
           detail: `Invalid installationId "${this.explicitInstallationId}".`,
         };
       }
@@ -309,7 +309,7 @@ export class GitHubAppClient implements GitHubClient {
       mode: this.mode,
       ok: true,
       login: `${slug}[bot]`,
-      botSlug: slug,
+      botSlug: this.explicitBotLogin ?? slug,
       installations: installations.map((i) => ({
         id: i.id,
         account: i.accountLogin,
@@ -638,13 +638,23 @@ export class GhCliClient implements GitHubClient {
     return JSON.parse(res.stdout) as T;
   }
 
-  private async resolveAuthenticatedLogin(signal?: AbortSignal): Promise<string> {
-    if (this.cachedLogin) return this.cachedLogin;
-    const user = await this.apiJson<{ login?: string }>("user", { signal });
-    const login = (user.login ?? "").trim();
-    if (!login) throw new Error("gh api user did not return a login.");
-    this.cachedLogin = login;
-    return login;
+  private async resolveAuthenticatedLogin(
+    signal?: AbortSignal,
+    options?: { bypassCache?: boolean },
+  ): Promise<string> {
+    if (!options?.bypassCache && this.cachedLogin) return this.cachedLogin;
+    try {
+      const user = await this.apiJson<{ login?: string }>("user", { signal });
+      const login = (user.login ?? "").trim();
+      if (!login) throw new Error("gh api user did not return a login.");
+      this.cachedLogin = login;
+      return login;
+    } catch (err) {
+      if (options?.bypassCache) {
+        this.cachedLogin = null;
+      }
+      throw err;
+    }
   }
 
   async resolveBotSlug(signal?: AbortSignal): Promise<string> {
@@ -653,7 +663,7 @@ export class GhCliClient implements GitHubClient {
   }
 
   async testAuth(signal?: AbortSignal): Promise<AuthTestResult> {
-    const login = await this.resolveAuthenticatedLogin(signal);
+    const login = await this.resolveAuthenticatedLogin(signal, { bypassCache: true });
     const botSlug = this.explicitBotLogin ?? login;
     return {
       mode: this.mode,

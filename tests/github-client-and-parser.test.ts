@@ -369,4 +369,25 @@ describe("GitHub client adapters & review parser", () => {
     expect(parsed.inlineComments).toHaveLength(1);
     expect(parsed.inlineComments[0]!.path).toBe("src/demo.ts");
   });
+
+  it("bypasses cached login in GhCliClient.testAuth so logout/account switch is detected live (F-12)", async () => {
+    let call = 0;
+    const client = new GhCliClient(undefined, async () => {
+      call += 1;
+      if (call === 1) {
+        return { exitCode: 0, stdout: JSON.stringify({ login: "alice" }), stderr: "" };
+      }
+      if (call === 2) {
+        return { exitCode: 0, stdout: JSON.stringify({ login: "bob" }), stderr: "" };
+      }
+      return { exitCode: 1, stdout: "", stderr: "not logged into any GitHub hosts" };
+    });
+
+    const first = await client.testAuth();
+    expect(first.login).toBe("alice");
+    const second = await client.testAuth();
+    expect(second.login).toBe("bob");
+    await expect(client.testAuth()).rejects.toThrow(/not logged into/);
+    expect(call).toBe(3);
+  });
 });

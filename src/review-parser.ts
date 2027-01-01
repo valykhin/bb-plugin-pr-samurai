@@ -30,7 +30,7 @@ const reviewerJsonSchema = z.object({
   followUpQuestions: z.array(z.string()).default([]),
 });
 
-const FENCE_OPEN_RE = /^[ \t]*(`{3,})([^\r\n]*)$/;
+const FENCE_OPEN_RE = /^[ \t]*(`{3,})([^`\r\n]*)$/;
 
 /**
  * Scan Markdown fenced code blocks line-by-line so non-JSON code blocks (e.g. ```ts ... ```)
