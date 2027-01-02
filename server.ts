@@ -441,11 +441,11 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
       }
     });
 
-    bb.onDispose(() => {
+    bb.onDispose(async () => {
       disposeController.abort();
-      void setupManager.stop();
       browserSetupStore.clear();
       invalidateClient();
+      await Promise.allSettled([setupManager.stop(), runner.drainActiveReviews(5_000)]);
     });
 
     bb.background.schedule("poll-prs", "*/1 * * * *", async () => {
@@ -515,6 +515,11 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
               },
             ],
             options: {
+              async: {
+                type: "boolean",
+                description:
+                  "Start (or attach to an in-flight) review on the bb server and return immediately with reviewId and status",
+              },
               "dry-run": {
                 type: "boolean",
                 description: "Run the reviewer thread and print the formatted review without posting to GitHub",
@@ -540,6 +545,12 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
               },
             },
             run: async (input, ctx) => {
+              if (ctx.signal?.aborted) {
+                throw new PluginCliError("Review command aborted before starting.", {
+                  code: "aborted",
+                });
+              }
+
               let ref;
               try {
                 ref = parsePullRequestRef(input.positionals.pr);
@@ -547,6 +558,13 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 throw new PluginCliError(err instanceof Error ? err.message : String(err), {
                   code: "invalid_pr_ref",
                   hint: "Pass a full GitHub PR URL or owner/repo#number.",
+                });
+              }
+
+              if (input.options.async && input.options["dry-run"]) {
+                throw new PluginCliError("Cannot combine --async with --dry-run.", {
+                  code: "invalid_options",
+                  hint: "Omit --async to print the dry-run review preview, or omit --dry-run to run asynchronously and post to GitHub.",
                 });
               }
 
@@ -561,7 +579,12 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 });
               }
 
-              const signal = combineAbortSignals(disposeController.signal, ctx.signal);
+              if (ctx.signal?.aborted) {
+                throw new PluginCliError("Review command aborted before starting.", {
+                  code: "aborted",
+                });
+              }
+
               const languageOverride =
                 input.options.language === "en" || input.options.language === "ru"
                   ? input.options.language
@@ -571,19 +594,68 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                   ? input.options.context
                   : undefined;
 
-              const result = await runner.reviewPullRequest({
+              const dryRun = Boolean(input.options["dry-run"]);
+              // Dry-runs print preview only to the calling CLI and never post to GitHub, so they
+              // cancel with the caller instead of burning tokens detached. Real reviews bind strictly
+              // to plugin disposal so caller timeouts/disconnects never kill an in-flight review.
+              const reviewOptions = {
                 owner: ref.owner,
                 repo: ref.repo,
                 pullNumber: ref.number,
                 config,
                 github,
-                dryRun: Boolean(input.options["dry-run"]),
+                dryRun,
                 isManualCli: true,
+                reuseInFlight: !dryRun,
                 focusNote: input.options.focus,
                 languageOverride,
                 contextModeOverride,
-                signal,
-              });
+                signal: dryRun
+                  ? combineAbortSignals(disposeController.signal, ctx.signal)
+                  : disposeController.signal,
+              };
+
+              if (input.options.async) {
+                const handlePromise = runner.startReviewAsync(reviewOptions);
+                handlePromise.catch(() => {});
+                const handle = await raceWithCallerSignal(handlePromise, ctx.signal);
+
+                if (input.options.json) {
+                  return { exitCode: 0, stdout: JSON.stringify(handle, null, 2) + "\n" };
+                }
+
+                const lines = [
+                  `${handle.reused ? "Attached to in-flight review" : "Review started (async)"}: ${handle.reviewId} (status: ${handle.status})`,
+                  `PR: ${handle.pr} @ ${handle.headSha}`,
+                  `Reviewer thread: ${handle.threadId ?? `pending (check \`bb ${PLUGIN_IDENTITY.cliName} status\`)`}`,
+                ];
+                return { exitCode: 0, stdout: lines.join("\n") + "\n" };
+              }
+
+              if (dryRun) {
+                const result = await runner.reviewPullRequest(reviewOptions);
+                if (input.options.json) {
+                  return { exitCode: 0, stdout: JSON.stringify(result, null, 2) + "\n" };
+                }
+                const lines = [
+                  `[dry-run] Reviewed ${result.repo}#${result.prNumber} @ ${result.headSha}`,
+                  `Review ID: ${result.reviewId}`,
+                  `Verdict: ${result.verdict} (GitHub event: ${result.event})`,
+                  `Inline comments: ${result.inlinePosted} posted${
+                    result.inlineMovedToBody > 0 ? `, ${result.inlineMovedToBody} moved to summary` : ""
+                  }`,
+                  `Reviewer thread: ${result.threadId}`,
+                ];
+                if (result.bodyPreview) {
+                  lines.push("", "--- Review body preview ---", result.bodyPreview);
+                }
+                return { exitCode: 0, stdout: lines.join("\n") + "\n" };
+              }
+
+              const reviewPromise = runner.reviewPullRequest(reviewOptions);
+              // Prevent unhandled rejections if the caller disconnects while the server review keeps running.
+              reviewPromise.catch(() => {});
+              const result = await raceWithCallerSignal(reviewPromise, ctx.signal);
 
               if (input.options.json) {
                 return { exitCode: 0, stdout: JSON.stringify(result, null, 2) + "\n" };
@@ -591,6 +663,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
 
               const lines = [
                 `${result.dryRun ? "[dry-run] " : ""}Reviewed ${result.repo}#${result.prNumber} @ ${result.headSha}`,
+                `Review ID: ${result.reviewId}`,
                 `Verdict: ${result.verdict} (GitHub event: ${result.event})`,
                 `Inline comments: ${result.inlinePosted} posted${
                   result.inlineMovedToBody > 0 ? `, ${result.inlineMovedToBody} moved to summary` : ""
@@ -635,13 +708,17 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 });
               }
 
-              const signal = combineAbortSignals(disposeController.signal, ctx.signal);
-              const summary = await runner.pollOnce({
+              const scanSignal = combineAbortSignals(disposeController.signal, ctx.signal);
+              const pollPromise = runner.pollOnce({
                 config,
                 github,
                 dryRun: Boolean(input.options["dry-run"]),
-                signal,
+                signal: scanSignal,
+                // Keep triggered reviews detached from CLI poll disconnects so shared runs finish cleanly.
+                reviewSignal: disposeController.signal,
               });
+              pollPromise.catch(() => {});
+              const summary = await raceWithCallerSignal(pollPromise, ctx.signal);
 
               if (input.options.json) {
                 return { exitCode: 0, stdout: JSON.stringify(summary, null, 2) + "\n" };
@@ -783,9 +860,9 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 lines.push("", "Recent runs:");
                 for (const run of meta.recentRuns.slice(0, 10)) {
                   lines.push(
-                    `  - ${run.repo}#${run.prNumber} @ ${run.headSha.slice(0, 7) || "unknown"} | ${run.status}${
+                    `  - ${run.id} | ${run.repo}#${run.prNumber} @ ${run.headSha.slice(0, 7) || "unknown"} | ${run.status}${
                       run.verdict ? ` (${run.verdict}, ${run.inlineCount} inline)` : ""
-                    }${run.error ? ` | error: ${run.error}` : ""}`,
+                    }${run.threadId ? ` [${run.threadId}]` : ""}${run.error ? ` | error: ${run.error}` : ""}`,
                   );
                 }
               }
@@ -1052,6 +1129,37 @@ function parseCliConfigAssignment(key: string, value: string): Partial<RawPlugin
 
 function combineAbortSignals(a: AbortSignal, b?: AbortSignal): AbortSignal {
   return b ? AbortSignal.any([a, b]) : a;
+}
+
+/**
+ * Wait for a server-side promise while allowing the CLI caller to disconnect/timeout
+ * cleanly without aborting the underlying server work.
+ */
+async function raceWithCallerSignal<T>(promise: Promise<T>, callerSignal?: AbortSignal): Promise<T> {
+  if (!callerSignal) return promise;
+  if (callerSignal.aborted) {
+    throw new PluginCliError("CLI client disconnected while review continues on the bb server.", {
+      code: "client_disconnected",
+    });
+  }
+  let onAbort: (() => void) | null = null;
+  const abortPromise = new Promise<never>((_resolve, reject) => {
+    onAbort = () => {
+      reject(
+        new PluginCliError("CLI client disconnected while review continues on the bb server.", {
+          code: "client_disconnected",
+        }),
+      );
+    };
+    callerSignal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([promise, abortPromise]);
+  } finally {
+    if (onAbort) {
+      callerSignal.removeEventListener("abort", onAbort);
+    }
+  }
 }
 
 export default createPlugin();

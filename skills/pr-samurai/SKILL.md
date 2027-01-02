@@ -14,7 +14,7 @@ Use `bb pr-samurai` to run on-demand GitHub PR reviews, trigger a poll pass, ver
 - `bb pr-samurai test-auth [--json]` — verify GitHub App JWT/installations or `gh` CLI authentication without posting to GitHub.
 - `bb pr-samurai status [--json]` — show auth mode, polling readiness, fail-closed `allowedAuthors` state, persona preset, active concurrency, and recent runs.
 - `bb pr-samurai poll [--dry-run] [--json]` — run one immediate polling pass across configured owners/repos. Still enforces `allowedAuthors` fail-closed policy.
-- `bb pr-samurai review <PR_URL|owner/repo#number> [--dry-run] [--focus "<text>"] [--language auto|en|ru] [--context local-checkout|diff-only] [--json]` — run a read-only review on a single pull request.
+- `bb pr-samurai review <PR_URL|owner/repo#number> [--async] [--dry-run] [--focus "<text>"] [--language auto|en|ru] [--context local-checkout|diff-only] [--json]` — run a read-only review on a single pull request. Pass `--async` (mutually exclusive with `--dry-run`) to start or attach to an in-flight server-side review and immediately receive `{ reviewId, status, threadId, pr, headSha, reused }` with `--json`, then poll `bb pr-samurai status --json`. In-flight reviews are detached from CLI client timeouts/disconnects.
 
 ## Operating constraints
 

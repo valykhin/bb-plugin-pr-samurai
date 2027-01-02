@@ -1070,7 +1070,7 @@ function summarizeForTable(body: string): string {
   const firstLine =
     withoutCodeBlocks
       .split(/\r?\n+/)
-      .map((l) => l.replace(/^#+\s*/, "").replace(/^[-*•]\s*/, "").trim())
+      .map((l) => l.replace(/^#+\s*/, "").replace(/^[-*•]\s+/, "").trim())
       .find(Boolean) ?? "";
   const cleaned = firstLine.replace(/\s+/g, " ").replace(/`/g, "").replace(/\*\*/g, "").trim();
   return cleaned.length > 110 ? `${cleaned.slice(0, 107)}...` : cleaned;
