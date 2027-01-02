@@ -454,6 +454,36 @@ describe("rules loader & prompt builder", () => {
     });
     expect(noisyFollowUp.prompt).toContain("follow-up / dialogue round");
     expect(noisyFollowUp.prompt).not.toContain("1. Architecture & boundaries");
+
+    // Docs-only PR switches cleanly into evidence-based document-review mode without 5 code axes
+    const docsOnlyPr: PullRequestContext = {
+      ...basePr,
+      number: 13,
+      title: "Update architecture spec",
+      files: [
+        {
+          filename: "docs/spec.md",
+          status: "modified",
+          additions: 4,
+          deletions: 1,
+          changes: 5,
+          patch: "@@ -1,2 +1,5 @@\n # Spec\n-Old rule\n+New rule\n+Run `bb pr-samurai status`",
+        },
+      ],
+    };
+    const docsRules = loadReviewRules({ castframePath: null, files: docsOnlyPr.files, repoGuidance: [] });
+    const docsPrompt = buildReviewPrompt({
+      pr: docsOnlyPr,
+      config: { personaPreset: "shogun-samurai", customPersonaPrompt: "", maxDiffBytes: 16384 },
+      language: "ru",
+      rules: docsRules,
+      botSlug: "pr-samurai",
+      triggerAuthor: "alice",
+      triggerText: "@pr-samurai проверь спеку",
+    });
+    expect(docsPrompt.prompt).toContain("initial documentation-only review");
+    expect(docsPrompt.prompt).toContain("document-review");
+    expect(docsPrompt.prompt).not.toContain("1. Architecture & boundaries");
   });
 
   it("sanitizes lone '@' and deduplicates allowedAuthors so polling remains fail-closed", () => {
