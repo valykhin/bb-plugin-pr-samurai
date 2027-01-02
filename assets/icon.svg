@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <!-- L3 Kamon: pure monochrome silhouette distilled directly from assets/emblem-master.svg -->
+  <!-- 1. Swept PR-fork kuwagata horns rising from the brow clamp (haraidate) -->
+  <path d="M12 10.6C10.9 9.7 8.4 8.4 6.5 6.8C5 5.4 4.1 3.7 2.4 2.1C4.4 2 5.9 2.7 6.8 3.9C7.3 3.2 8 3.1 8.5 3.6C7.5 5.3 8.5 7 10.5 8.2C11.2 8.7 11.7 9 12 9.4C12.3 9 12.8 8.7 13.5 8.2C15.5 7 16.5 5.3 15.5 3.6C16 3.1 16.7 3.2 17.2 3.9C18.1 2.7 19.6 2 21.6 2.1C19.9 3.7 19 5.4 17.5 6.8C15.6 8.4 13.1 9.7 12 10.6Z" fill="currentColor"/>
+  <!-- 2. Ribbed kabuto dome crown visible cleanly above the horns -->
+  <path d="M9.6 7.5C10.2 6.2 11 5.6 12 5.6C13 5.6 13.8 6.2 14.4 7.5C13.6 8.1 12.8 8.6 12 9C11.2 8.6 10.4 8.1 9.6 7.5Z" fill="currentColor"/>
+  <!-- 3. Brow visor (mabizashi) + central haraidate shield crest -->
+  <path d="M6.4 11.8C8.4 11.2 10.2 11 12 11C13.8 11 15.6 11.2 17.6 11.8L17.1 13.8C15.2 13.2 13.6 13 12 13C10.4 13 8.8 13.2 6.9 13.8L6.4 11.8Z" fill="currentColor"/>
+  <!-- 4. Left & right fukigaeshi + shikoro armor wings -->
+  <path d="M5.5 11.8L3.1 11.2L2.2 14L4.2 15.2L2.6 19.6C4.1 20.1 5.9 20 7.4 19.3L6.6 14.8L5.5 11.8Z" fill="currentColor"/>
+  <path d="M18.5 11.8L20.9 11.2L21.8 14L19.8 15.2L21.4 19.6C19.9 20.1 18.1 20 16.6 19.3L17.4 14.8L18.5 11.8Z" fill="currentColor"/>
+  <!-- 5. Chiseled menpo face mask under the empty visor shadow (no eyes) -->
+  <path d="M8.1 16.1L10.3 16.4L12 15.3L13.7 16.4L15.9 16.1L15.4 18.8L13.8 20.4L12 21L10.2 20.4L8.6 18.8L8.1 16.1Z" fill="currentColor"/>
+</svg>
