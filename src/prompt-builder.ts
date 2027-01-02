@@ -406,14 +406,16 @@ function clipBlockToUtf8Bytes(block: string, maxBytes: number): string {
 }
 
 const LOW_PRIORITY_DIFF_RE =
-  /(^|\/)(assets|dist|build|vendor)\/|\.(svg|html?|lock|map|min\.(js|css))$/i;
+  /(^|\/)(assets|dist|build|vendor|third_party|__generated__|generated)\/|\.(svg|html?|lock|map|min\.(js|css)|pb\.go)$|_pb2\.py$/i;
+const LOCKFILE_RE =
+  /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|cargo\.lock|poetry\.lock|uv\.lock|pdm\.lock|pipfile\.lock|go\.sum|gemfile\.lock|composer\.lock|mix\.lock|flake\.lock|gradle\.lockfile|packages\.lock\.json)$/i;
 const SKIP_LARGE_STATIC_RE =
-  /\.(svg|lock|map|min\.(js|css))$|(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock|cargo\.lock|poetry\.lock)$/i;
+  /\.(svg|lock|map|min\.(js|css)|pb\.go)$|_pb2\.py$|(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|cargo\.lock|poetry\.lock|uv\.lock|pdm\.lock|pipfile\.lock|go\.sum|gemfile\.lock|composer\.lock|mix\.lock|flake\.lock|gradle\.lockfile|packages\.lock\.json)$/i;
 const STATIC_ASSET_INLINE_CAP_BYTES = 12_000;
-const LOCKFILE_RE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock|cargo\.lock|poetry\.lock)$/i;
-const TEST_FILE_RE = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[^.]+$/i;
+const TEST_FILE_RE =
+  /(^|\/)(tests?|__tests__|spec|specs)\/|\.(test|spec)\.[^.]+$|_test\.(go|py|rs|rb|c|cc|cpp)$|_spec\.rb$|(^|\/)test_[^/]+\.py$|(?:Test|Tests|Spec)\.(java|kt|scala|cs|swift)$/i;
 const DOC_FILE_RE = /\.(md|mdx|markdown|rst|adoc|txt)$/i;
-const CONFIG_FILE_RE = /\.(json|ya?ml|toml|ini|env\.example)$/i;
+const CONFIG_FILE_RE = /\.(json|ya?ml|toml|ini|env\.example|csproj)$|(^|\/)(go\.mod|pom\.xml|build\.gradle(\.kts)?)$/i;
 
 /**
  * Prioritize files before applying `maxDiffBytes` so core source code is always reviewed
