@@ -119,6 +119,8 @@ export interface GitHubClient {
     headSha: string,
     signal?: AbortSignal,
   ): Promise<CommitComparisonResult | null>;
+  /** Short-lived read-only git clone token for `local-checkout` mode (never persisted to disk). */
+  getGitCloneToken?(owner: string, repo: string, signal?: AbortSignal): Promise<string | null>;
 }
 
 function buildReactionPath(owner: string, repo: string, target: GitHubReactionTarget): string {
@@ -599,6 +601,14 @@ export class GitHubAppClient implements GitHubClient {
       return null;
     }
   }
+
+  async getGitCloneToken(
+    owner: string,
+    repo: string,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    return this.tokenForRepo(owner, repo, signal);
+  }
 }
 
 export interface GhExecFn {
@@ -996,6 +1006,21 @@ export class GhCliClient implements GitHubClient {
       const endpoint = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/compare/${encodeURIComponent(baseSha)}...${encodeURIComponent(headSha)}`;
       const raw = await this.apiJson<RawGitHubCompare>(endpoint, { signal });
       return mapCommitComparison(baseSha, headSha, raw);
+    } catch {
+      return null;
+    }
+  }
+
+  async getGitCloneToken(
+    _owner: string,
+    _repo: string,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    try {
+      const res = await this.execGh(["auth", "token"], { signal });
+      if (res.exitCode !== 0) return null;
+      const token = res.stdout.trim();
+      return token || null;
     } catch {
       return null;
     }

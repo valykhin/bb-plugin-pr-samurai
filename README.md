@@ -168,7 +168,7 @@ bb pr-samurai config --set pollingEnabled=true
 | Boundary | What PR Samurai does |
 |---|---|
 | **Fail-closed polling** | Automatic polling is enabled by default, but refuses to run reviews while GitHub auth, `repositories`, or `allowedAuthors` are empty so external commenters on public repos cannot consume quota. |
-| **Strictly read-only** | Fetches PR metadata, diffs, comments, and reviews at the exact 40-char `headSha`, and reads `AGENTS.md`/`CLAUDE.md` from the trusted `baseSha`. Never clones, checks out, or executes PR code. |
+| **Read-only inspection** | Defaults to `reviewContextMode=local-checkout`: clones a cached bare mirror with git hooks/fsmonitor/symlinks disabled (tokens passed strictly via process env, never written to `.git/config`) and mounts a single-use detached worktree at `headSha` removed in `finally`, so the reviewer can read full files, callers, helpers, and tests without executing PR scripts. Switch to `diff-only` for zero-disk API-only reviews. |
 | **Untrusted-data framing** | All PR titles, bodies, comments, diffs, and repo guidance files are wrapped in per-prompt random nonce tags (`<untrusted-pr-*-<nonce>>`). |
 | **Isolated bb threads** | Spawns hidden bb threads (`visibility: "hidden"`, `parentNotifications: "off"`), defaults to bb's Personal project when `projectId` is unset, and archives + stops every worker thread in `finally`. |
 | **Credentials & local state** | Local `.pem` path or bb `0600` secret setting (`privateKeyPem`); RS256 JWTs signed in-process via Node's built-in `node:crypto` with zero third-party JWT libraries. Per-PR idempotency state (`processedCommentIds`, `lastReviewedSha`, `lastSeenUpdatedAt`, in-flight lock) is stored in `bb.storage.kv`. |
@@ -192,7 +192,7 @@ bb pr-samurai config --set pollingEnabled=true
 | `bb pr-samurai test-auth [--json]` | Live-verify GitHub App JWT/installations or `gh` CLI auth without posting. |
 | `bb pr-samurai status [--json]` | Inspect auth mode, polling readiness, fail-closed `allowedAuthors`, persona preset, active concurrency, and recent runs. |
 | `bb pr-samurai poll [--dry-run] [--json]` | Run one immediate polling pass across configured owners/repos (still enforces `allowedAuthors`). |
-| `bb pr-samurai review <PR_URL\|owner/repo#n> [--dry-run] [--focus "..."] [--language auto\|en\|ru] [--json]` | Review a single pull request on demand. |
+| `bb pr-samurai review <PR_URL\|owner/repo#n> [--dry-run] [--focus "..."] [--language auto\|en\|ru] [--context local-checkout\|diff-only] [--json]` | Review a single pull request on demand. |
 
 ### Settings (4 grouped sections in BB Settings + `bb pr-samurai config --set <key>=<value>`)
 
@@ -200,7 +200,7 @@ bb pr-samurai config --set pollingEnabled=true
 |---|---|---|
 | **1. GitHub Connection** (`authMode`) | `github-app` | Segmented toggle (`GitHub App` / `gh CLI fallback`), 1-click GitHub App setup, Install/Manage link, live **Test Connection**, and collapsible manual App ID / `.pem` credentials. |
 | **2. Repositories & Polling** (`repositories`, `allowedAuthors`, `pollingEnabled`, `pollIntervalMinutes`, `reviewOnOpen`, `triggerPatterns`) | `pollingEnabled=true`, `2 min`, `@pr-samurai` / `@bot` | Unified repo list (`owner`, `owner/repo`, `-owner/repo`), fail-closed `allowedAuthors`, background polling interval (`1`–`60` min), optional auto-review on open PRs, and collapsible trigger patterns. |
-| **3. Review Style & Rules** (`personaPreset`, `reviewLanguage`, `castframePath`, `customPersonaPrompt`) | `shogun-samurai`, `auto`, `""` | Voice preset (`shogun-samurai`, `calm-sensei`, `neutral-engineer`, `custom`), reply language, optional Castframe version (`v0.58.0`, `main`, `owner/repo@ref`) or local path, and extra style instructions. |
+| **3. Review Style & Rules** (`personaPreset`, `reviewLanguage`, `reviewContextMode`, `castframePath`, `customPersonaPrompt`) | `shogun-samurai`, `auto`, `local-checkout`, `""` | Voice preset, reply language, context mode (`local-checkout` detached read-only worktree or `diff-only`), optional Castframe version (`v0.58.0`, `main`, `owner/repo@ref`) or local path, and extra style instructions. |
 | **4. Reviewer Harness & Model** | BB default | Dropdowns for installed BB agent harness, model, and reasoning level used for hidden review threads. |
 
 ---

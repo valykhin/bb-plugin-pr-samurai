@@ -34,17 +34,19 @@ import {
   type GitHubClient,
 } from "./src/github-client.ts";
 import { PLUGIN_IDENTITY } from "./src/identity.ts";
+import type { PrepareCheckoutOptions, PreparedPrCheckout } from "./src/repo-checkout.ts";
 import { ReviewRunner } from "./src/reviewer-runner.ts";
 import { ReviewStateStore } from "./src/state-store.ts";
 
 export interface PluginRuntimeOverrides {
   createClient?: (config: ResolvedConfig) => GitHubClient;
+  prepareCheckout?: (opts: PrepareCheckoutOptions) => Promise<PreparedPrCheckout>;
 }
 
 export function createPlugin(overrides?: PluginRuntimeOverrides) {
   return async function plugin(bb: BbPluginApi): Promise<void> {
     const store = new ReviewStateStore(bb.storage.kv);
-    const runner = new ReviewRunner(bb, store);
+    const runner = new ReviewRunner(bb, store, overrides?.prepareCheckout);
     const setupManager = new GitHubAppSetupManager();
     const browserSetupStore = new BrowserManifestSetupStore();
     const disposeController = new AbortController();
@@ -527,6 +529,11 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 default: "auto",
                 description: "Override review language for this run",
               },
+              context: {
+                type: "enum",
+                values: ["local-checkout", "diff-only"],
+                description: "Override review context mode (local-checkout or diff-only) for this run",
+              },
               json: {
                 type: "boolean",
                 description: "Emit machine-readable JSON",
@@ -559,6 +566,10 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 input.options.language === "en" || input.options.language === "ru"
                   ? input.options.language
                   : undefined;
+              const contextModeOverride =
+                input.options.context === "local-checkout" || input.options.context === "diff-only"
+                  ? input.options.context
+                  : undefined;
 
               const result = await runner.reviewPullRequest({
                 owner: ref.owner,
@@ -570,6 +581,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 isManualCli: true,
                 focusNote: input.options.focus,
                 languageOverride,
+                contextModeOverride,
                 signal,
               });
 
@@ -689,6 +701,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 `personaPreset = ${s.personaPreset}`,
                 `customPersonaPrompt = ${JSON.stringify(s.customPersonaPrompt)}`,
                 `reviewLanguage = ${s.reviewLanguage}`,
+                `reviewContextMode = ${s.reviewContextMode}`,
                 `castframePath = ${JSON.stringify(s.castframePath)}`,
               ];
               return { exitCode: 0, stdout: lines.join("\n") + "\n" };
@@ -721,6 +734,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 reviewOnOpen: config.reviewOnOpen,
                 personaPreset: config.personaPreset,
                 reviewLanguage: config.reviewLanguage,
+                reviewContextMode: config.reviewContextMode,
                 providerId: config.providerId,
                 model: config.model,
                 reasoningLevel: config.reasoningLevel,
@@ -755,6 +769,7 @@ export function createPlugin(overrides?: PluginRuntimeOverrides) {
                 `Repositories: ${watched.length > 0 ? watched.join(", ") : "(none)"}`,
                 `Allowed authors: ${config.allowedAuthors.length > 0 ? config.allowedAuthors.join(", ") : "(empty — fail-closed)"}`,
                 `Persona preset: ${config.personaPreset} (language: ${config.reviewLanguage})`,
+                `Context mode: ${config.reviewContextMode}`,
                 `Harness / Model: ${config.providerId ?? "BB default"}${config.model ? ` / ${config.model}` : ""}${
                   config.reasoningLevel ? ` (${config.reasoningLevel})` : ""
                 }`,
@@ -1019,6 +1034,13 @@ function parseCliConfigAssignment(key: string, value: string): Partial<RawPlugin
         });
       }
       return { reviewLanguage: value };
+    case "reviewContextMode":
+      if (value !== "local-checkout" && value !== "diff-only") {
+        throw new PluginCliError("reviewContextMode must be local-checkout or diff-only.", {
+          code: "invalid_config_value",
+        });
+      }
+      return { reviewContextMode: value };
     case "castframePath":
       return { castframePath: value };
     default:

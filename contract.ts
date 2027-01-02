@@ -12,6 +12,7 @@ export const pluginSettingsSchema = z.object({
   personaPreset: z.enum(["shogun-samurai", "calm-sensei", "neutral-engineer", "custom"]),
   customPersonaPrompt: z.string().max(4096),
   reviewLanguage: z.enum(["auto", "en", "ru"]),
+  reviewContextMode: z.enum(["local-checkout", "diff-only"]),
   castframePath: z.string(),
 });
 

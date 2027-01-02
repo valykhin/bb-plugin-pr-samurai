@@ -1,4 +1,5 @@
 export type AuthMode = "github-app" | "gh-cli";
+export type ReviewContextMode = "local-checkout" | "diff-only";
 export type ReviewLanguageSetting = "auto" | "en" | "ru";
 export type ResolvedReviewLanguage = "en" | "ru";
 export type PersonaPreset = "shogun-samurai" | "calm-sensei" | "neutral-engineer" | "custom";

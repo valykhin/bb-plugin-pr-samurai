@@ -6,6 +6,11 @@ import { findLastBotReviewedSha } from "./dialogue.ts";
 import { buildDiffLineMap } from "./diff-hunks.ts";
 import type { GitHubClient } from "./github-client.ts";
 import { buildReviewPrompt } from "./prompt-builder.ts";
+import {
+  preparePrCheckout,
+  type PrepareCheckoutOptions,
+  type PreparedPrCheckout,
+} from "./repo-checkout.ts";
 import { formatReviewForGitHub, parseReviewerOutput } from "./review-parser.ts";
 import { loadReviewRulesAsync } from "./rules-loader.ts";
 import type { ReviewStateStore } from "./state-store.ts";
@@ -15,6 +20,7 @@ import type {
   GitHubReviewEvent,
   PollSummary,
   PullRequestContext,
+  ReviewContextMode,
   ReviewTelemetry,
   ReviewVerdict,
 } from "./types.ts";
@@ -45,6 +51,7 @@ export interface ReviewExecutionOptions {
   languageSampleText?: string;
   focusNote?: string;
   languageOverride?: "en" | "ru";
+  contextModeOverride?: ReviewContextMode;
   prefetchedContext?: PullRequestContext;
   prefetchedBotSlug?: string;
   signal?: AbortSignal;
@@ -133,6 +140,9 @@ export class ReviewRunner {
   constructor(
     private readonly bb: Pick<BbPluginApi, "sdk" | "log">,
     private readonly store: ReviewStateStore,
+    private readonly prepareCheckoutFn: (
+      opts: PrepareCheckoutOptions,
+    ) => Promise<PreparedPrCheckout> = preparePrCheckout,
   ) {}
 
   get activeReviews(): number {
@@ -206,6 +216,7 @@ export class ReviewRunner {
     const startedAt = new Date().toISOString();
     let headSha = options.expectedHeadSha ?? "";
     let threadId: string | null = null;
+    let checkout: PreparedPrCheckout | null = null;
     let succeeded = false;
     let finalVerdict: ReviewVerdict | null = null;
 
@@ -228,10 +239,10 @@ export class ReviewRunner {
       // On follow-up rounds where new commits arrived since our last review, fetch the read-only
       // incremental comparison (`lastReviewedSha...headSha`) so new fixes are never truncated away.
       let pr = rawPr;
+      const lastReviewedSha =
+        findLastBotReviewedSha(pr, botSlug, { authMode: github.mode, actorLogin }) ??
+        existingPrState.lastReviewedSha;
       if (pr.incrementalDiff === undefined && github.compareCommits) {
-        const lastReviewedSha =
-          findLastBotReviewedSha(pr, botSlug, { authMode: github.mode, actorLogin }) ??
-          existingPrState.lastReviewedSha;
         if (lastReviewedSha && lastReviewedSha.toLowerCase() !== pr.headSha.toLowerCase()) {
           const comparison = await github
             .compareCommits(owner, repo, lastReviewedSha, pr.headSha, options.signal)
@@ -242,6 +253,37 @@ export class ReviewRunner {
         }
       }
       headSha = pr.headSha;
+
+      const requestedContextMode: ReviewContextMode =
+        options.contextModeOverride ?? config.reviewContextMode;
+      let effectiveContextMode: ReviewContextMode = requestedContextMode;
+      let checkoutFallbackReason: string | null = null;
+
+      if (requestedContextMode === "local-checkout") {
+        try {
+          const cloneToken = github.getGitCloneToken
+            ? await github.getGitCloneToken(owner, repo, options.signal).catch(() => null)
+            : null;
+          checkout = await this.prepareCheckoutFn({
+            owner,
+            repo,
+            pullNumber,
+            headSha: pr.headSha,
+            baseSha: pr.baseSha,
+            baseRef: pr.baseRef,
+            lastReviewedSha,
+            runId,
+            token: cloneToken,
+            signal: options.signal,
+          });
+        } catch (err) {
+          effectiveContextMode = "diff-only";
+          checkoutFallbackReason = err instanceof Error ? err.message : String(err);
+          this.bb.log.warn(
+            `Local checkout failed for ${fullRepo}#${pullNumber}, falling back to diff-only: ${checkoutFallbackReason}`,
+          );
+        }
+      }
 
       const triggerAuthor = options.triggerAuthor ?? pr.author;
       const triggerText = options.triggerText ?? `Review pull request #${pr.number}`;
@@ -286,12 +328,23 @@ export class ReviewRunner {
         triggerAuthor,
         triggerText,
         focusNote: options.focusNote,
+        contextMode: effectiveContextMode,
+        checkoutFallbackReason,
       });
 
       const projectId = await this.resolveProjectId(config, options.signal);
+      const environment: ThreadSpawnArgs["environment"] = checkout
+        ? {
+            type: "host",
+            workspace: {
+              type: "unmanaged",
+              path: checkout.worktreeDir,
+            },
+          }
+        : { type: "project-default" };
       const spawnArgs: ThreadSpawnArgs = {
         projectId,
-        environment: { type: "project-default" },
+        environment,
         prompt: built.prompt,
         title: `PR Review: ${fullRepo}#${pr.number} (${headSha.slice(0, 7)})`,
         visibility: "hidden",
@@ -301,6 +354,7 @@ export class ReviewRunner {
           repo: fullRepo,
           prNumber: pr.number,
           headSha,
+          contextMode: effectiveContextMode,
         },
         ...(config.providerId ? { providerId: config.providerId } : {}),
         ...(config.model ? { model: config.model } : {}),
@@ -469,6 +523,13 @@ export class ReviewRunner {
           await this.bb.sdk.threads.stop({ threadId });
         } catch (e) {
           this.bb.log.warn(`Failed to stop review thread ${threadId}: ${String(e)}`);
+        }
+      }
+      if (checkout) {
+        try {
+          await checkout.cleanup();
+        } catch (e) {
+          this.bb.log.warn(`Failed to remove temporary PR checkout ${checkout.worktreeDir}: ${String(e)}`);
         }
       }
 

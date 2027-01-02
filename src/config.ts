@@ -1,5 +1,10 @@
 import { PLUGIN_IDENTITY } from "./identity.ts";
-import type { AuthMode, PersonaPreset, ReviewLanguageSetting } from "./types.ts";
+import type {
+  AuthMode,
+  PersonaPreset,
+  ReviewContextMode,
+  ReviewLanguageSetting,
+} from "./types.ts";
 
 export const DEFAULT_TRIGGER_PATTERNS = `@${PLUGIN_IDENTITY.defaultHandle}\n@bot`;
 export const DEFAULT_POLL_INTERVAL_MINUTES = 2;
@@ -35,6 +40,7 @@ export interface RawPluginSettings {
   personaPreset: PersonaPreset;
   customPersonaPrompt: string;
   reviewLanguage: ReviewLanguageSetting;
+  reviewContextMode: ReviewContextMode;
   castframePath: string;
 }
 
@@ -49,6 +55,7 @@ export const DEFAULT_PLUGIN_SETTINGS: RawPluginSettings = {
   personaPreset: "shogun-samurai",
   customPersonaPrompt: "",
   reviewLanguage: "auto",
+  reviewContextMode: "local-checkout",
   castframePath: "",
 };
 
@@ -70,6 +77,7 @@ export interface ResolvedConfig {
   personaPreset: PersonaPreset;
   customPersonaPrompt: string;
   reviewLanguage: ReviewLanguageSetting;
+  reviewContextMode: ReviewContextMode;
   projectId: string | null;
   providerId: string | null;
   model: string | null;
@@ -122,6 +130,8 @@ export function mergePluginSettings(
       stored?.reviewLanguage === "en" || stored?.reviewLanguage === "ru"
         ? stored.reviewLanguage
         : "auto",
+    reviewContextMode:
+      stored?.reviewContextMode === "diff-only" ? "diff-only" : "local-checkout",
     castframePath:
       typeof stored?.castframePath === "string"
         ? stored.castframePath
@@ -261,6 +271,7 @@ export function resolveConfig(
     personaPreset: parsePersonaPreset(raw.personaPreset),
     customPersonaPrompt: raw.customPersonaPrompt.trim(),
     reviewLanguage,
+    reviewContextMode: raw.reviewContextMode === "diff-only" ? "diff-only" : "local-checkout",
     projectId: null,
     providerId: modelConfig?.providerId?.trim() || null,
     model: modelConfig?.model?.trim() || null,

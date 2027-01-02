@@ -212,7 +212,24 @@ describe("bb plugin integration", () => {
       },
     });
 
-    const plugin = createPlugin({ createClient: () => mockClient });
+    const checkoutCleanupCalls: string[] = [];
+    const checkoutPaths: string[] = [];
+    const plugin = createPlugin({
+      createClient: () => mockClient,
+      prepareCheckout: async (opts) => {
+        const worktreeDir = `/tmp/pr-samurai-test/${opts.runId}`;
+        checkoutPaths.push(worktreeDir);
+        return {
+          worktreeDir,
+          bareDir: "/tmp/pr-samurai-test/bare.git",
+          headSha: opts.headSha,
+          baseSha: opts.baseSha,
+          cleanup: async () => {
+            checkoutCleanupCalls.push(worktreeDir);
+          },
+        };
+      },
+    });
     await plugin(bb);
 
     // Configure repositories (leaving allowedAuthors empty to verify fail-closed!)
@@ -289,7 +306,7 @@ describe("bb plugin integration", () => {
     // Verify immediate 👀 acknowledgement reaction was placed on the triggering comment
     expect(counters.reactions).toEqual([{ kind: "issue-comment", id: 501, content: "eyes" }]);
 
-    // Verify spawn parameters (hidden, parentNotifications: off, prefers personal project, provider/model/reasoningLevel)
+    // Verify spawn parameters (hidden, parentNotifications: off, prefers personal project, provider/model/reasoningLevel, unmanaged checkout path)
     const spawnCalls = harness.inspection.sdk.callsTo("threads.spawn");
     expect(spawnCalls).toHaveLength(1);
     const spawnArg = spawnCalls[0]![0] as Record<string, unknown>;
@@ -299,6 +316,11 @@ describe("bb plugin integration", () => {
     expect(spawnArg.providerId).toBe("claude-code");
     expect(spawnArg.model).toBe("claude-sonnet-4-6");
     expect(spawnArg.reasoningLevel).toBe("high");
+    expect(spawnArg.environment).toEqual({
+      type: "host",
+      workspace: { type: "unmanaged", path: checkoutPaths[0] },
+    });
+    expect(checkoutCleanupCalls).toEqual([checkoutPaths[0]]);
 
     // Verify review posted with APPROVE, 1 inline comment, and exact 40-char headSha
     expect(submitted).toHaveLength(1);
@@ -339,6 +361,8 @@ describe("bb plugin integration", () => {
       "review",
       "https://github.com/acme/app/pull/12",
       "--dry-run",
+      "--context",
+      "diff-only",
       "--json",
     ]);
     expect(dryRes.exitCode).toBe(0);
@@ -346,6 +370,7 @@ describe("bb plugin integration", () => {
     expect(dryJson.dryRun).toBe(true);
     expect(dryJson.bodyPreview).toContain(headSha);
     expect(submitted).toHaveLength(1);
+    expect(checkoutPaths).toHaveLength(1); // diff-only override skipped checkout
     expect(harness.inspection.sdk.callsTo("threads.archive")).toHaveLength(2);
     expect(harness.inspection.sdk.callsTo("threads.stop")).toHaveLength(2);
 
@@ -432,6 +457,7 @@ describe("bb plugin integration", () => {
       repositories: "alice",
       allowedAuthors: "alice",
       reviewLanguage: "auto",
+      reviewContextMode: "diff-only",
     });
 
     const pollRes = await harness.behavior.runCli(["poll", "--json"]);
@@ -480,6 +506,7 @@ describe("bb plugin integration", () => {
       repositories: "alice",
       allowedAuthors: "alice",
       reviewLanguage: "auto",
+      reviewContextMode: "diff-only",
     });
     const focusRes = await harness2.behavior.runCli([
       "review",
@@ -602,6 +629,7 @@ describe("bb plugin integration", () => {
       authMode: "gh-cli",
       repositories: "acme",
       allowedAuthors: "alice",
+      reviewContextMode: "diff-only",
     });
 
     const cliRes = await harness.behavior.runCli(["review", "acme/app#99"]);

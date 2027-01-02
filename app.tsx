@@ -634,6 +634,8 @@ function ReviewStyleSection() {
     useState<PluginSettingsDto["personaPreset"]>("shogun-samurai");
   const [reviewLanguage, setReviewLanguage] =
     useState<PluginSettingsDto["reviewLanguage"]>("auto");
+  const [reviewContextMode, setReviewContextMode] =
+    useState<PluginSettingsDto["reviewContextMode"]>("local-checkout");
   const [castframePath, setCastframePath] = useState("");
   const [customPersonaPrompt, setCustomPersonaPrompt] = useState("");
   const [saving, setSaving] = useState(false);
@@ -645,11 +647,13 @@ function ReviewStyleSection() {
     const s = state.settings;
     setPersonaPreset(s.personaPreset);
     setReviewLanguage(s.reviewLanguage);
+    setReviewContextMode(s.reviewContextMode);
     setCastframePath(s.castframePath);
     setCustomPersonaPrompt(s.customPersonaPrompt);
   }, [
     state?.settings.personaPreset,
     state?.settings.reviewLanguage,
+    state?.settings.reviewContextMode,
     state?.settings.castframePath,
     state?.settings.customPersonaPrompt,
   ]);
@@ -662,6 +666,7 @@ function ReviewStyleSection() {
       const next = await rpc.call("saveSettings", {
         personaPreset,
         reviewLanguage,
+        reviewContextMode,
         castframePath: castframePath.trim(),
         customPersonaPrompt,
       });
@@ -692,7 +697,7 @@ function ReviewStyleSection() {
 
   return (
     <div className="space-y-3 rounded-lg border border-border bg-card p-4">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-xs text-muted-foreground">
           <span className="font-medium text-foreground">Reviewer persona</span>
           <select
@@ -723,6 +728,21 @@ function ReviewStyleSection() {
             <option value="auto">Auto (match author)</option>
             <option value="en">English</option>
             <option value="ru">Russian</option>
+          </select>
+        </label>
+
+        <label className="space-y-1 text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">Review context</span>
+          <select
+            value={reviewContextMode}
+            onChange={(e) => {
+              setReviewContextMode(e.target.value as PluginSettingsDto["reviewContextMode"]);
+              setSavedMsg(null);
+            }}
+            className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground"
+          >
+            <option value="local-checkout">Full repo checkout (read-only worktree)</option>
+            <option value="diff-only">Diff only (fast, no local clone)</option>
           </select>
         </label>
 

@@ -1,4 +1,15 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,6 +21,7 @@ import {
 } from "../src/config.ts";
 import { BUSHIDO_REVIEW_CODE, resolvePersonaPrompt } from "../src/persona.ts";
 import { buildReviewPrompt, diffFilePriority } from "../src/prompt-builder.ts";
+import { preparePrCheckout, sanitizeGitOutput } from "../src/repo-checkout.ts";
 import {
   classifyDiffFiles,
   clearRemoteRulesCache,
@@ -21,9 +33,28 @@ import type { PullRequestContext } from "../src/types.ts";
 
 const tempDirs: string[] = [];
 
+function clearReadOnlyRecursive(dir: string): void {
+  if (!existsSync(dir)) return;
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    const st = statSync(full);
+    if (st.isDirectory()) {
+      clearReadOnlyRecursive(full);
+    } else {
+      try {
+        chmodSync(full, 0o666);
+      } catch {
+        // Ignore
+      }
+    }
+  }
+}
+
 afterEach(() => {
   while (tempDirs.length > 0) {
-    rmSync(tempDirs.pop()!, { recursive: true, force: true });
+    const dir = tempDirs.pop()!;
+    clearReadOnlyRecursive(dir);
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -234,6 +265,7 @@ describe("rules loader & prompt builder", () => {
       personaPreset: "unknown-preset" as unknown as RawPluginSettings["personaPreset"],
       customPersonaPrompt: "",
       reviewLanguage: "auto",
+      reviewContextMode: "local-checkout",
       castframePath: "",
     } satisfies RawPluginSettings;
     const resolved = resolveConfig(rawDefaults);
@@ -599,6 +631,7 @@ describe("rules loader & prompt builder", () => {
       personaPreset: "shogun-samurai",
       customPersonaPrompt: "",
       reviewLanguage: "auto",
+      reviewContextMode: "local-checkout",
       castframePath: "",
     };
 
@@ -714,5 +747,67 @@ describe("rules loader & prompt builder", () => {
     expect(missing.castframeRules).toEqual([]);
     expect(missing.sourcesUsed).toEqual(["repo:AGENTS.md"]);
     expect(warnings.length).toBeGreaterThan(0);
+  });
+
+  it("prepares an isolated detached local-checkout worktree at headSha, cleans it up, and redacts git auth tokens", async () => {
+    expect(
+      sanitizeGitOutput("fatal: header AUTHORIZATION: basic c2VjcmV0 failed with ghs_1234567890"),
+    ).toBe("fatal: header AUTHORIZATION: basic [REDACTED] failed with [REDACTED_TOKEN]");
+
+    const root = mkdtempSync(join(tmpdir(), "bb-pr-samurai-git-"));
+    tempDirs.push(root);
+    const originDir = join(root, "origin.git");
+    const seedDir = join(root, "seed");
+    const cacheDir = join(root, "cache");
+    mkdirSync(originDir, { recursive: true });
+    mkdirSync(seedDir, { recursive: true });
+
+    const gitEnv = {
+      ...process.env,
+      GIT_AUTHOR_NAME: "Test",
+      GIT_AUTHOR_EMAIL: "test@example.com",
+      GIT_COMMITTER_NAME: "Test",
+      GIT_COMMITTER_EMAIL: "test@example.com",
+    };
+    execFileSync("git", ["init", "--bare", originDir], { env: gitEnv });
+    execFileSync("git", ["init", "-b", "main", seedDir], { env: gitEnv });
+    writeFileSync(join(seedDir, "helper.ts"), "export const helper = () => 42;\n", "utf8");
+    execFileSync("git", ["-C", seedDir, "add", "."], { env: gitEnv });
+    execFileSync("git", ["-C", seedDir, "commit", "-m", "init"], { env: gitEnv });
+    const baseSha = execFileSync("git", ["-C", seedDir, "rev-parse", "HEAD"], { env: gitEnv })
+      .toString("utf8")
+      .trim();
+
+    writeFileSync(join(seedDir, "feature.ts"), "export const feature = () => 99;\n", "utf8");
+    execFileSync("git", ["-C", seedDir, "add", "."], { env: gitEnv });
+    execFileSync("git", ["-C", seedDir, "commit", "-m", "feat"], { env: gitEnv });
+    const headSha = execFileSync("git", ["-C", seedDir, "rev-parse", "HEAD"], { env: gitEnv })
+      .toString("utf8")
+      .trim();
+    execFileSync("git", ["-C", seedDir, "remote", "add", "origin", originDir], { env: gitEnv });
+    execFileSync("git", ["-C", seedDir, "push", "origin", "main"], { env: gitEnv });
+
+    const checkout = await preparePrCheckout({
+      owner: "acme",
+      repo: "demo",
+      pullNumber: 1,
+      headSha,
+      baseSha,
+      baseRef: "main",
+      runId: "rev_test_1",
+      remoteUrl: originDir,
+      cacheRootDir: cacheDir,
+    });
+
+    expect(existsSync(checkout.worktreeDir)).toBe(true);
+    expect(readFileSync(join(checkout.worktreeDir, "helper.ts"), "utf8")).toContain("42");
+    expect(readFileSync(join(checkout.worktreeDir, "feature.ts"), "utf8")).toContain("99");
+    const checkedOutHead = execFileSync("git", ["-C", checkout.worktreeDir, "rev-parse", "HEAD"])
+      .toString("utf8")
+      .trim();
+    expect(checkedOutHead).toBe(headSha);
+
+    await checkout.cleanup();
+    expect(existsSync(checkout.worktreeDir)).toBe(false);
   });
 });
