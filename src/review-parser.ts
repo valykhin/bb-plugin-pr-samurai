@@ -303,14 +303,165 @@ function extractJsonFenceCandidates(text: string): string[] {
   return candidates;
 }
 
+function parseTagAttributes(rawAttrs: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const attrRe = /([A-Za-z][A-Za-z0-9_-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+  let match: RegExpExecArray | null;
+  while ((match = attrRe.exec(rawAttrs)) !== null) {
+    const key = match[1]!.toLowerCase();
+    const val = (match[2] ?? match[3] ?? match[4] ?? "").trim();
+    attrs[key] = val;
+  }
+  return attrs;
+}
+
+function extractSingleSection(inner: string, tagName: string): string {
+  const re = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)<\\/${tagName}>`, "i");
+  const match = re.exec(inner);
+  return match ? match[1]!.trim() : "";
+}
+
+function parseBulletSection(raw: string): string[] {
+  if (!raw.trim()) return [];
+  const items: string[] = [];
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("<!--")) continue;
+    const bulletMatch = /^(?:[-*•]|\d+[.)])\s+(.*)$/.exec(trimmed);
+    if (bulletMatch) {
+      const content = bulletMatch[1]!.trim();
+      if (content) items.push(content);
+    } else if (items.length > 0) {
+      items[items.length - 1] = `${items[items.length - 1]} ${trimmed}`;
+    } else {
+      items.push(trimmed);
+    }
+  }
+  return items;
+}
+
+function parseTaggedFiveAxis(raw: string): ParsedReviewOutput["fiveAxisSummary"] {
+  const out: ParsedReviewOutput["fiveAxisSummary"] = [];
+  for (const item of parseBulletSection(raw)) {
+    const parts = item.split("|");
+    if (parts.length < 3) continue;
+    const axis = parts[0]!.trim();
+    const state = normalizeAxisState(parts[1]!.trim());
+    // Join remaining segments so code like `X | Y` inside takeaway is preserved intact.
+    const takeaway = parts.slice(2).join("|").trim();
+    if (axis && takeaway) {
+      out.push({ axis, state, takeaway });
+    }
+  }
+  return out;
+}
+
+function parseTaggedEarlierComments(raw: string): ParsedReviewOutput["earlierComments"] {
+  const out: ParsedReviewOutput["earlierComments"] = [];
+  for (const item of parseBulletSection(raw)) {
+    const parts = item.split("|");
+    const label = parts[0]!.trim();
+    if (!label) continue;
+    const state = parts.length >= 2 ? normalizeEarlierState(parts[1]!.trim()) : "resolved";
+    const note = parts.length >= 3 ? parts.slice(2).join("|").trim() || undefined : undefined;
+    out.push({ item: label, state, note });
+  }
+  return out;
+}
+
+/**
+ * Parse Markdown-native tagged review output (`<review verdict="...">...</review>`).
+ * Because Markdown and code blocks live directly inside tags with zero JSON escaping,
+ * unescaped quotes, backslashes, and multiline code fences never break parsing.
+ */
+function parseTaggedReviewOutput(rawOutput: string): ParsedReviewOutput | null {
+  const openRe = /<review\b([^>]*)>/gi;
+  let lastOpen: RegExpExecArray | null = null;
+  let m: RegExpExecArray | null;
+  while ((m = openRe.exec(rawOutput)) !== null) {
+    if (/\bverdict\s*=/i.test(m[1] ?? "")) {
+      lastOpen = m;
+    }
+  }
+  if (!lastOpen) return null;
+
+  const attrs = parseTagAttributes(lastOpen[1] ?? "");
+  const verdict = normalizeVerdict(attrs.verdict);
+  if (!verdict) return null;
+
+  const bodyStart = lastOpen.index + lastOpen[0].length;
+  const closeIdx = rawOutput.toLowerCase().lastIndexOf("</review>");
+  const inner = (closeIdx > bodyStart ? rawOutput.slice(bodyStart, closeIdx) : rawOutput.slice(bodyStart)).trim();
+
+  const inlineComments: ParsedReviewOutput["inlineComments"] = [];
+  const inlineRe = /<inline\b([^>]*)>([\s\S]*?)<\/inline>/gi;
+  let inl: RegExpExecArray | null;
+  while ((inl = inlineRe.exec(inner)) !== null) {
+    const a = parseTagAttributes(inl[1] ?? "");
+    const path = (a.path ?? a.file ?? "").trim();
+    const lineNum = Number(a.line);
+    const body = inl[2]!.trim();
+    if (!path || !Number.isInteger(lineNum) || lineNum <= 0 || !body) continue;
+    const sideRaw = (a.side ?? "RIGHT").trim().toUpperCase();
+    const side: "LEFT" | "RIGHT" = sideRaw === "LEFT" ? "LEFT" : "RIGHT";
+    const startRaw = a["start-line"] ?? a.startline;
+    const startNum = startRaw !== undefined ? Number(startRaw) : NaN;
+    const startLine = Number.isInteger(startNum) && startNum > 0 ? startNum : undefined;
+    inlineComments.push({
+      path,
+      line: lineNum,
+      side,
+      startLine,
+      severity: normalizeSeverity(a.severity),
+      body,
+    });
+  }
+
+  const generalFindings: GeneralFinding[] = [];
+  const findingRe = /<finding\b([^>]*)>([\s\S]*?)<\/finding>/gi;
+  let fnd: RegExpExecArray | null;
+  while ((fnd = findingRe.exec(inner)) !== null) {
+    const a = parseTagAttributes(fnd[1] ?? "");
+    const body = fnd[2]!.trim();
+    if (!body) continue;
+    generalFindings.push({
+      severity: normalizeSeverity(a.severity),
+      area: (a.area ?? a.location ?? a.path ?? "General").trim() || "General",
+      body,
+    });
+  }
+
+  return {
+    verdict,
+    reply: extractSingleSection(inner, "reply"),
+    summary: extractSingleSection(inner, "summary"),
+    fiveAxisSummary: parseTaggedFiveAxis(extractSingleSection(inner, "five-axis")),
+    generalFindings,
+    inlineComments,
+    missingTests: parseBulletSection(extractSingleSection(inner, "missing-tests")),
+    recommendations: parseBulletSection(extractSingleSection(inner, "recommendations")),
+    earlierComments: parseTaggedEarlierComments(extractSingleSection(inner, "earlier-comments")),
+    coverage: parseBulletSection(extractSingleSection(inner, "coverage")),
+    followUpQuestions: parseBulletSection(extractSingleSection(inner, "questions")),
+    rawFallback: false,
+  };
+}
+
 /**
  * Parse structured reviewer output from the BB agent's final assistant reply.
- * Falls back cleanly to a `comment_only` review if the agent replied with plain Markdown.
+ * Prefers the Markdown-native `<review verdict="...">` format (zero JSON escaping),
+ * with full backwards-compatible fallback to JSON (including tolerant JSON repair)
+ * and finally plain Markdown prose.
  */
 export function parseReviewerOutput(rawOutput: string): ParsedReviewOutput {
   const trimmed = rawOutput.trim();
   if (!trimmed) {
     throw new Error("Reviewer thread returned an empty response.");
+  }
+
+  const tagged = parseTaggedReviewOutput(trimmed);
+  if (tagged) {
+    return tagged;
   }
 
   const candidates = extractJsonFenceCandidates(trimmed);

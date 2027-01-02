@@ -732,4 +732,91 @@ describe("GitHub client adapters & review parser", () => {
     expect(parsed.inlineComments[0]!.path).toBe("harness/metrics.py");
     expect(parsed.inlineComments[0]!.body).toContain('`"judge"`');
   });
+
+  it("parses Markdown-native <review verdict=...> blocks with raw code fences, quotes, backslashes, and union pipes", () => {
+    const taggedOutput = [
+      '<review verdict="needs_changes">',
+      "<reply>",
+      '@alice Strong foundation — like steel needing one final pass on the stone, fix `"judge"` handling before `main`.',
+      "</reply>",
+      "",
+      "<summary>",
+      "See `D:\\projects\\app` and `\\s+` handling.",
+      "</summary>",
+      "",
+      "<five-axis>",
+      "- 1. Architecture & boundaries | ok | Clean separation.",
+      "- 5. Modern native primitives | ok | Idiomatic `X | Y` Python 3.12 unions.",
+      "</five-axis>",
+      "",
+      '<inline path="harness/metrics.py" line="1611" start-line="1587" side="RIGHT" severity="limited">',
+      'Totals zeroed for `"judge"` after cleanup.',
+      "",
+      "```python",
+      'if stage == "judge":',
+      "    return None",
+      "```",
+      "</inline>",
+      "",
+      '<finding area="Architecture" severity="blocking">',
+      "Cross-file invariant broken.",
+      "</finding>",
+      "",
+      "<missing-tests>",
+      "- `tests/test_metrics.py`: assert judge totals stay preserved.",
+      "</missing-tests>",
+      "",
+      "<recommendations>",
+      "- [separate task] Extract shared stage loop.",
+      "</recommendations>",
+      "",
+      "<earlier-comments>",
+      "- src/auth.ts:42 | resolved | Fixed in latest commit | verified",
+      "</earlier-comments>",
+      "",
+      "<coverage>",
+      "- Checked `harness/metrics.py` in full.",
+      "</coverage>",
+      "",
+      "<questions>",
+      "- Should `--baseline` reject empty directories too?",
+      "</questions>",
+      "</review>",
+    ].join("\n");
+
+    const parsed = parseReviewerOutput(taggedOutput);
+    expect(parsed.rawFallback).toBe(false);
+    expect(parsed.verdict).toBe("needs_changes");
+    expect(parsed.reply).toContain('`"judge"`');
+    expect(parsed.summary).toContain("D:\\projects\\app");
+    expect(parsed.fiveAxisSummary).toEqual([
+      { axis: "1. Architecture & boundaries", state: "ok", takeaway: "Clean separation." },
+      {
+        axis: "5. Modern native primitives",
+        state: "ok",
+        takeaway: "Idiomatic `X | Y` Python 3.12 unions.",
+      },
+    ]);
+    expect(parsed.inlineComments).toHaveLength(1);
+    expect(parsed.inlineComments[0]).toMatchObject({
+      path: "harness/metrics.py",
+      line: 1611,
+      startLine: 1587,
+      side: "RIGHT",
+      severity: "limited",
+    });
+    expect(parsed.inlineComments[0]!.body).toContain('if stage == "judge":');
+    expect(parsed.generalFindings).toEqual([
+      { severity: "blocking", area: "Architecture", body: "Cross-file invariant broken." },
+    ]);
+    expect(parsed.missingTests).toEqual([
+      "`tests/test_metrics.py`: assert judge totals stay preserved.",
+    ]);
+    expect(parsed.recommendations).toEqual(["[separate task] Extract shared stage loop."]);
+    expect(parsed.earlierComments).toEqual([
+      { item: "src/auth.ts:42", state: "resolved", note: "Fixed in latest commit | verified" },
+    ]);
+    expect(parsed.coverage).toEqual(["Checked `harness/metrics.py` in full."]);
+    expect(parsed.followUpQuestions).toEqual(["Should `--baseline` reject empty directories too?"]);
+  });
 });

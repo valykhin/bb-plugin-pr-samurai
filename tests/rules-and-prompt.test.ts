@@ -430,7 +430,7 @@ describe("rules loader & prompt builder", () => {
       triggerText: "@pr-samurai check this",
     });
     expect(initial.prompt).toContain("initial review");
-    expect(initial.prompt).toContain("fiveAxisSummary");
+    expect(initial.prompt).toContain("<five-axis>");
     expect(initial.prompt).toContain("1. Architecture & boundaries");
 
     const followUpPr: PullRequestContext = {
@@ -457,7 +457,7 @@ describe("rules loader & prompt builder", () => {
       triggerText: "@pr-samurai fixed it, please re-check",
     });
     expect(followUp.prompt).toContain("follow-up / dialogue round");
-    expect(followUp.prompt).toContain("earlierComments");
+    expect(followUp.prompt).toContain("<earlier-comments>");
     expect(followUp.prompt).not.toContain("1. Architecture & boundaries");
 
     // Even when >30 subsequent comments push the earlier bot review out of buildPrDialogue's

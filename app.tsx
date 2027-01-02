@@ -254,12 +254,10 @@ function GitHubConnectionSection() {
 
   const oneClickForm = (
     <div className="space-y-2.5 rounded-md border border-border/70 bg-surface-recessed p-3">
-      <div className="text-xs font-medium text-foreground">
-        1-Click GitHub App Setup (no webhooks, minimal permissions)
-      </div>
+      <div className="text-xs font-medium text-foreground">1-Click GitHub App Setup</div>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <label className="space-y-1 text-xs text-muted-foreground">
-          <span>App name (globally unique on GitHub)</span>
+          <span>App name</span>
           <input
             type="text"
             value={appName}
@@ -270,12 +268,12 @@ function GitHubConnectionSection() {
           />
         </label>
         <label className="space-y-1 text-xs text-muted-foreground">
-          <span>Organization (optional — blank for personal)</span>
+          <span>Organization (optional)</span>
           <input
             type="text"
             value={org}
             onChange={(e) => setOrg(e.target.value)}
-            placeholder="your-org"
+            placeholder="Blank = personal"
             maxLength={64}
             className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground"
           />
@@ -291,11 +289,11 @@ function GitHubConnectionSection() {
           {connecting
             ? "Preparing…"
             : app.connected
-              ? "Create / Replace GitHub App →"
-              : "Connect GitHub App (1-click) →"}
+              ? "Replace GitHub App →"
+              : "Connect GitHub App →"}
         </button>
         <span className="text-xs text-muted-foreground">
-          Contents (read), Issues (write), Pull requests (write). Webhooks off.
+          Contents: read · Issues &amp; PRs: write · Webhooks: off.
         </span>
       </div>
     </div>
@@ -303,29 +301,28 @@ function GitHubConnectionSection() {
 
   return (
     <div className="space-y-4 rounded-lg border border-border bg-card p-4">
-      {/* Honest Readiness Banner: clears into a single green status strip once all prerequisites pass */}
       {isReady ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs">
           <span className="font-medium text-emerald-700 dark:text-emerald-300">
             {state!.activeReviews > 0
-              ? `Running ${state!.activeReviews} review${state!.activeReviews > 1 ? "s" : ""}…`
+              ? `Reviewing ${state!.activeReviews} PR${state!.activeReviews > 1 ? "s" : ""}…`
               : state!.pollingEnabled
-                ? `Ready · Polling every ${state!.settings.pollIntervalMinutes} min`
-                : "Connected · Automatic polling is off (manual CLI reviews only)"}
+                ? `Ready · Polling every ${state!.settings.pollIntervalMinutes}m`
+                : "Connected · Polling off"}
           </span>
           <span className="text-muted-foreground">
-            Context: {state!.settings.reviewContextMode === "local-checkout" ? "Full checkout" : "Diff only"}
+            {state!.settings.reviewContextMode === "local-checkout" ? "Full checkout" : "Diff only"}
           </span>
         </div>
       ) : (
-        <div className="space-y-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs">
+        <div className="space-y-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
           <div className="font-medium text-amber-800 dark:text-amber-200">
-            Setup checklist (polling stays paused until all steps pass)
+            Required before polling starts:
           </div>
           <ul className="space-y-0.5 text-amber-900/90 dark:text-amber-200/90">
-            <li>{hasAuth ? "✓" : "○"} 1. Connect GitHub App (or switch to gh CLI)</li>
-            <li>{hasRepos ? "✓" : "○"} 2. Add at least one owner or repository in section 2</li>
-            <li>{hasAuthors ? "✓" : "○"} 3. Add at least one allowed GitHub username in section 2</li>
+            <li>{hasAuth ? "✓" : "○"} Connect GitHub</li>
+            <li>{hasRepos ? "✓" : "○"} Add repositories</li>
+            <li>{hasAuthors ? "✓" : "○"} Add allowed authors</li>
           </ul>
         </div>
       )}
@@ -350,7 +347,7 @@ function GitHubConnectionSection() {
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              GitHub App (recommended)
+              GitHub App
             </button>
             <button
               type="button"
@@ -364,7 +361,7 @@ function GitHubConnectionSection() {
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              gh CLI fallback
+              gh CLI
             </button>
           </div>
 
@@ -470,16 +467,14 @@ function GitHubConnectionSection() {
                 {app.connected ? (
                   confirmDisconnect ? (
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-destructive">
-                        Remove saved App ID &amp; key link?
-                      </span>
+                      <span className="text-destructive">Disconnect this App?</span>
                       <button
                         type="button"
                         onClick={() => void handleDisconnect()}
                         disabled={savingManual}
                         className="rounded-md bg-destructive px-2.5 py-1 text-xs font-semibold text-destructive-foreground hover:opacity-90 disabled:opacity-60"
                       >
-                        Confirm disconnect
+                        Disconnect
                       </button>
                       <button
                         type="button"
@@ -506,10 +501,7 @@ function GitHubConnectionSection() {
         </>
       ) : (
         <p className="text-xs text-muted-foreground">
-          Uses your locally authenticated <code>gh</code> CLI account. Quick for testing, but GitHub
-          only permits <code>COMMENT</code> reviews from your own account — switch to{" "}
-          <strong>GitHub App</strong> for real <code>APPROVE</code> and <code>REQUEST_CHANGES</code>{" "}
-          verdicts.
+          Uses local <code>gh</code> CLI. Posts <code>COMMENT</code> only.
         </p>
       )}
 
@@ -631,7 +623,7 @@ function WatchingAndPollingSection() {
     <div className="space-y-4 rounded-lg border border-border bg-card p-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">Owners &amp; repositories to watch</span>
+          <span className="font-medium text-foreground">Repositories</span>
           <textarea
             rows={3}
             value={repositories}
@@ -639,17 +631,16 @@ function WatchingAndPollingSection() {
               setRepositories(e.target.value);
               setSavedMsg(null);
             }}
-            placeholder={"octocat\norg/specific-repo\n-octocat/ignored-repo"}
+            placeholder={"octocat\norg/repo\n-octocat/skip-repo"}
             className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
           />
           <span className="block text-[11px]">
-            One per line: <code>owner</code> (all repos), <code>owner/repo</code>, or{" "}
-            <code>-owner/repo</code> to skip.
+            <code>owner</code>, <code>owner/repo</code>, or <code>-owner/repo</code> (exclude).
           </span>
         </label>
 
         <label className="space-y-1 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">Who can trigger reviews</span>
+          <span className="font-medium text-foreground">Allowed authors</span>
           <textarea
             rows={3}
             value={allowedAuthors}
@@ -661,8 +652,7 @@ function WatchingAndPollingSection() {
             className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
           />
           <span className="block text-[11px]">
-            Required for safety — strangers on public repos cannot trigger reviews or burn quota.
-            Leading <code>@</code> and spaces are trimmed automatically.
+            Required. Only these GitHub users can trigger reviews.
           </span>
         </label>
       </div>
@@ -679,29 +669,25 @@ function WatchingAndPollingSection() {
             className="h-4 w-4 rounded border-input"
           />
           <span>
-            <strong className="block">Automatic polling</strong>
+            <strong className="block">Auto-poll PRs</strong>
             <span className="text-[11px] text-muted-foreground">Check open PRs in background</span>
           </span>
         </label>
 
         <label className="space-y-1 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">Check every (minutes)</span>
+          <span className="font-medium text-foreground">Interval (min)</span>
           <input
             type="number"
             min={1}
             max={60}
             value={pollIntervalMinutes}
             disabled={!pollingEnabled}
-            title={!pollingEnabled ? "Enable Automatic polling to edit the interval" : undefined}
             onChange={(e) => {
               setPollIntervalMinutes(Number(e.target.value));
               setSavedMsg(null);
             }}
             className="w-full rounded-md border border-input bg-background px-2.5 py-1 text-sm text-foreground disabled:opacity-50"
           />
-          {!pollingEnabled ? (
-            <span className="block text-[11px]">Turn on Automatic polling to change interval.</span>
-          ) : null}
         </label>
 
         <label className="flex items-center gap-2.5 text-xs text-foreground">
@@ -716,16 +702,14 @@ function WatchingAndPollingSection() {
           />
           <span>
             <strong className="block">Auto-review new PRs</strong>
-            <span className="text-[11px] text-muted-foreground">
-              Review non-draft PRs without @mention
-            </span>
+            <span className="text-[11px] text-muted-foreground">Without @mention</span>
           </span>
         </label>
       </div>
 
       <details className="text-xs">
         <summary className="cursor-pointer select-none font-medium text-muted-foreground hover:text-foreground">
-          Custom trigger phrases (default: @pr-samurai, @bot)
+          Trigger phrases (@pr-samurai, @bot)
         </summary>
         <div className="mt-2 space-y-1">
           <textarea
@@ -738,8 +722,7 @@ function WatchingAndPollingSection() {
             className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
           />
           <p className="text-[11px] text-muted-foreground">
-            One per line: <code>@pr-samurai</code>, <code>@bot</code> (auto-matches your connected
-            GitHub App), plain phrases, or <code>/regex/i</code>.
+            One per line: <code>@handle</code>, phrase, or <code>/regex/i</code>.
           </p>
         </div>
       </details>
@@ -1140,19 +1123,19 @@ function EngineAndAdvancedSection() {
 
   return (
     <div className="space-y-4 rounded-lg border border-border bg-card p-4">
-      {/* Segmented control for the 2-option review context mode (GUIDE-005 §4) */}
+      {/* Segmented control for the 2-option review context mode */}
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
-          <span className="font-medium text-foreground">Code inspection depth</span>
+          <span className="font-medium text-foreground">Code context</span>
           <span className="text-muted-foreground">
             {reviewContextMode === "local-checkout"
-              ? "Reads full repo files, callers, helpers & tests in a temporary read-only worktree"
-              : "Inspects only the GitHub PR diff — faster, uses fewer tokens, zero disk clone"}
+              ? "Reads full repo in a temporary worktree."
+              : "Reads PR diff only (faster, no clone)."}
           </span>
         </div>
         <div
           role="radiogroup"
-          aria-label="Code inspection depth"
+          aria-label="Code context"
           className="inline-flex flex-wrap gap-1 rounded-md border border-border bg-surface-recessed p-1 text-xs"
         >
           <button
@@ -1169,7 +1152,7 @@ function EngineAndAdvancedSection() {
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            Full repo checkout (recommended)
+            Full checkout
           </button>
           <button
             type="button"
@@ -1185,7 +1168,7 @@ function EngineAndAdvancedSection() {
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            Diff only (fast)
+            Diff only
           </button>
         </div>
       </div>
@@ -1285,10 +1268,9 @@ function EngineAndAdvancedSection() {
         </p>
       ) : null}
 
-      {/* Optional Castframe rules methodology */}
       <details className="text-xs" open={castframePath.trim().length > 0}>
         <summary className="cursor-pointer select-none font-medium text-muted-foreground hover:text-foreground">
-          External review methodology — Castframe version or path (optional)
+          Castframe rules (optional)
         </summary>
         <div className="mt-2 space-y-1">
           <input
@@ -1298,13 +1280,11 @@ function EngineAndAdvancedSection() {
               setCastframePath(e.target.value);
               setSavedMsg(null);
             }}
-            placeholder="v0.58.0, main, owner/repo@v0.58.0, or local path"
+            placeholder="v0.58.0, owner/repo@ref, or local path"
             className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground"
           />
           <p className="text-[11px] text-muted-foreground">
-            Leave blank to use PR Samurai&apos;s built-in review criteria. Set a Castframe tag or
-            path to load <code>code-review</code>, <code>engineering-review-axes</code>, and{" "}
-            <code>document-review</code> read-only.
+            Blank = built-in rules.
           </p>
         </div>
       </details>
@@ -1347,28 +1327,28 @@ export default definePluginApp((app) => {
   app.slots.settingsSection({
     id: "github-connection",
     title: "1. Connect GitHub",
-    description: "Connect your personal GitHub App in one click, verify access, and see readiness.",
+    description: "GitHub authentication and status.",
     component: GitHubConnectionSection,
   });
 
   app.slots.settingsSection({
     id: "watching-and-polling",
     title: "2. Watch Repositories",
-    description: "Choose which repositories to watch, who can trigger reviews, and polling cadence.",
+    description: "Watched repos, allowed authors, and polling.",
     component: WatchingAndPollingSection,
   });
 
   app.slots.settingsSection({
     id: "review-style",
     title: "3. Review Style",
-    description: "Pick PR Samurai's voice and reply language.",
+    description: "Reviewer voice and reply language.",
     component: ReviewStyleSection,
   });
 
   app.slots.settingsSection({
     id: "engine-advanced",
     title: "4. Engine & Advanced",
-    description: "Configure code inspection depth, reviewer harness/model, and optional Castframe rules.",
+    description: "Code context, harness/model, and rules.",
     component: EngineAndAdvancedSection,
   });
 });
