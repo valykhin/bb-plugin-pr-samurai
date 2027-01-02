@@ -435,9 +435,12 @@ function GitHubConnectionSection() {
             <div className="mt-3 space-y-2.5 rounded-md border border-border/70 bg-surface-recessed p-3">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <label className="space-y-1 text-xs text-muted-foreground">
-                  <span>App ID</span>
+                  <span>
+                    App ID <span className="text-destructive" aria-hidden="true">*</span>
+                  </span>
                   <input
                     type="text"
+                    required
                     value={manualAppId}
                     onChange={(e) => setManualAppId(e.target.value)}
                     placeholder="123456"
@@ -445,9 +448,12 @@ function GitHubConnectionSection() {
                   />
                 </label>
                 <label className="space-y-1 text-xs text-muted-foreground">
-                  <span>Private key (.pem) path</span>
+                  <span>
+                    Private key (.pem) path <span className="text-destructive" aria-hidden="true">*</span>
+                  </span>
                   <input
                     type="text"
+                    required
                     value={manualKeyPath}
                     onChange={(e) => setManualKeyPath(e.target.value)}
                     placeholder="~/.bb/secrets/pr-samurai.pem"
@@ -623,9 +629,12 @@ function WatchingAndPollingSection() {
     <div className="space-y-4 rounded-lg border border-border bg-card p-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">Repositories</span>
+          <span className="font-medium text-foreground">
+            Repositories <span className="text-destructive" aria-hidden="true">*</span>
+          </span>
           <textarea
             rows={3}
+            required
             value={repositories}
             onChange={(e) => {
               setRepositories(e.target.value);
@@ -640,9 +649,12 @@ function WatchingAndPollingSection() {
         </label>
 
         <label className="space-y-1 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">Allowed authors</span>
+          <span className="font-medium text-foreground">
+            Allowed authors <span className="text-destructive" aria-hidden="true">*</span>
+          </span>
           <textarea
             rows={3}
+            required
             value={allowedAuthors}
             onChange={(e) => {
               setAllowedAuthors(e.target.value);
@@ -652,7 +664,7 @@ function WatchingAndPollingSection() {
             className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
           />
           <span className="block text-[11px]">
-            Required. Only these GitHub users can trigger reviews.
+            Only these GitHub users can trigger reviews.
           </span>
         </label>
       </div>
@@ -904,9 +916,12 @@ function ReviewStyleSection() {
 
       {personaPreset === "custom" ? (
         <label className="block space-y-1 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">Custom reviewer prompt</span>
+          <span className="font-medium text-foreground">
+            Custom reviewer prompt <span className="text-destructive" aria-hidden="true">*</span>
+          </span>
           <textarea
             rows={3}
+            required
             maxLength={4096}
             value={customPersonaPrompt}
             onChange={(e) => {
