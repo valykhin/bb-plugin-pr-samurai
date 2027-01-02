@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <strong>Conversational, read-only GitHub PR reviewer for <a href="https://getbb.app">bb</a> — inline diff comments, real GitHub App verdicts, zero webhooks, fail-closed by default.</strong>
+  <strong>Local, conversational GitHub PR reviewer plugin for <a href="https://getbb.app">bb</a> — reads full repository context, posts evidence-backed inline diff comments, and issues real <code>APPROVE</code> / <code>REQUEST_CHANGES</code> verdicts.</strong>
 </p>
 
 <p align="center">
@@ -33,16 +33,15 @@
 > **@author** on PR `#42`:
 > `@pr-samurai please check the token cache handling.`
 >
-> **@pr-samurai[bot]** — `REQUEST_CHANGES` · `HEAD: 19c52c080c47ac60b8a76597302ae84c88c1e7bf`
+> **@pr-samurai[bot]** — `REQUEST_CHANGES` · `HEAD: 19c52c0`
 >
 > Inline on `src/github-client.ts:665` (`RIGHT`):
 > > **[limited]** `testAuth()` reads `this.cachedLogin` on the reused client instance, so after `gh auth logout` or `gh auth switch` it still returns `OK` without querying `gh api user`. Pass `{ bypassCache: true }` and clear `this.cachedLogin` on failure.
 >
-> General comment:
+> Summary comment:
 > > @author, strong foundation, yet like newly forged steel needing a final pass on the stone, this PR needs one targeted fix before `main`.
 > >
-> > **Verdict:** `needs_changes` · **HEAD:** `19c52c080c47ac60b8a76597302ae84c88c1e7bf`
-> > **Findings:** `limited`: 1
+> > **Verdict:** `needs_changes` · **HEAD:** `19c52c0` · **Findings:** `limited`: 1
 > >
 > > | Severity | Location | Finding |
 > > |---|---|---|
@@ -53,7 +52,7 @@
 > **@author** (after pushing fix commit `f6cec76`):
 > `@pr-samurai fixed with bypassCache and added a regression test — ready for another look.`
 >
-> **@pr-samurai[bot]** — `APPROVE` · `HEAD: f6cec76b3f771ae53d548c624fac6704421e2bc2`
+> **@pr-samurai[bot]** — `APPROVE` · `HEAD: f6cec76`
 > > @author, fine craft — like well-tempered steel, this PR holds its edge cleanly. The earlier finding is resolved; the gates to `main` are open (`can_merge`).
 
 ---
@@ -116,7 +115,7 @@ Use a personal GitHub App so reviews post as `pr-samurai[bot]` (or your custom a
 
 ### Option A — 1-click setup inside BB Settings (recommended)
 
-Open **bb → Settings → Installed plugins → PR Samurai → 1. Connect GitHub** and click **Connect GitHub App (1-click)**:
+Open **bb → Settings → Installed plugins → PR Samurai → 1. Connect GitHub** and click **Connect GitHub App →**:
 
 1. GitHub opens with minimal permissions (`Contents: read`, `Issues: write`, `Pull requests: write`) and `Webhook: off` pre-filled.
 2. Confirm creation — GitHub redirects straight back to bb (`/api/v1/plugins/pr-samurai/http/github-app/callback`) with **no extra port or tunnel required**.
@@ -127,7 +126,7 @@ Open **bb → Settings → Installed plugins → PR Samurai → 1. Connect GitHu
 
 ### Option B — Manual setup (5 steps)
 
-1. **Create the App:** open **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**. Name it (e.g. `pr-samurai` or `my-pr-samurai`), set any Homepage URL, and optionally upload [`assets/avatar.png`](assets/avatar.png) with **Badge background color** `#111315`.
+1. **Create the App:** open **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**. Name it (e.g. `pr-samurai` or `my-pr-samurai`), set any Homepage URL, and optionally upload [`assets/avatar.png`](assets/avatar.png) with **Badge background color** `#090B10`.
 2. **Disable Webhooks:** uncheck **Webhook → Active** (PR Samurai polls from bb locally).
 3. **Grant minimal Repository permissions:**
    - **Pull requests:** `Read and write`
@@ -200,7 +199,7 @@ bb pr-samurai config --set pollingEnabled=true
 | **1. Connect GitHub** (`authMode`) | `github-app` | Honest readiness checklist, segmented toggle (`GitHub App` / `gh CLI fallback`), 1-click GitHub App setup (auto-folds once connected), Install/Manage link, live **Test Connection**, and collapsible manual credentials & confirmed disconnect. |
 | **2. Watch Repositories** (`repositories`, `allowedAuthors`, `pollingEnabled`, `pollIntervalMinutes`, `reviewOnOpen`, `triggerPatterns`) | `pollingEnabled=true`, `2 min`, `@pr-samurai` / `@bot` | Unified repo list (`owner`, `owner/repo`, `-owner/repo`), fail-closed allowed authors (auto-trimmed), background polling interval (`1`–`60` min), optional auto-review on open PRs, and collapsible trigger phrases. |
 | **3. Review Style** (`personaPreset`, `reviewLanguage`, `customPersonaPrompt`) | `shogun-samurai`, `auto`, `""` | Segmented pickers for voice (`Shogun Samurai`, `Calm Sensei`, `Neutral Engineer`, `Custom`) and reply language (`Auto`, `English`), plus collapsible extra instructions. |
-| **4. Engine & Advanced** (`reviewContextMode`, `castframePath`, Harness/Model/Reasoning) | `local-checkout`, BB default | Segmented control for code inspection depth (`Full repo checkout` vs `Diff only`), installed BB harness/model/reasoning dropdowns, collapsible Castframe version/path, and **Reset to defaults**. |
+| **4. Engine & Advanced** (`reviewContextMode`, `castframePath`, Harness/Model/Reasoning) | `local-checkout`, BB default | Segmented control for code inspection depth (`Full checkout` vs `Diff only`), installed BB harness/model/reasoning dropdowns, collapsible Castframe version/path, and **Reset to defaults**. |
 
 ---
 

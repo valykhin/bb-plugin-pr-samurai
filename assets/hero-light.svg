@@ -1,88 +1,464 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 220" width="960" height="220" fill="none" role="img" aria-label="PR Samurai — Read-only GitHub PR reviewer for bb">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 250" width="960" height="250" fill="none" role="img" aria-label="PR Samurai — Read-only GitHub PR reviewer for bb">
   <defs>
-    <radialGradient id="hlSun" cx="50%" cy="34%" r="62%">
-      <stop offset="0%" stop-color="#D9453D"/>
-      <stop offset="100%" stop-color="#A6231D"/>
+    <radialGradient id="hl_stageGlow" cx="50%" cy="48%" r="60%">
+      <stop offset="0%" stop-color="#E4DCD0" stop-opacity="0.95"/>
+      <stop offset="58%" stop-color="#EFEAE0" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#F6F3EC" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="hlPlate" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#272D36"/>
-      <stop offset="100%" stop-color="#111315"/>
-    </linearGradient>
-    <linearGradient id="hlHornUp" x1="0" y1="115" x2="365" y2="430" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FCFBF8"/>
-      <stop offset="100%" stop-color="#E8E1D4"/>
-    </linearGradient>
-    <linearGradient id="hlHornLo" x1="0" y1="180" x2="365" y2="440" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#D3CABB"/>
-      <stop offset="100%" stop-color="#ACA394"/>
+    <filter id="hl_softDrop" x="-12%" y="-12%" width="124%" height="124%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4.5" flood-color="#111315" flood-opacity="0.18"/>
+    </filter>
+
+    <!-- Surface textures: CNC brushed titanium, twisted kumihimo silk braid, matte sashiko hollow bell lining -->
+    <pattern id="hl_brushedTi" width="48" height="4" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0.8" x2="48" y2="0.8" stroke="#FFFFFF" stroke-width="0.55" opacity="0.11"/>
+      <line x1="0" y1="2.4" x2="48" y2="2.4" stroke="#080B10" stroke-width="0.55" opacity="0.13"/>
+    </pattern>
+
+    <!-- Authentic angled kumihimo rope-twist braid pattern for twin sugake-odoshi silk cords -->
+    <pattern id="hl_silkTwist" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(-22)">
+      <line x1="0" y1="1.2" x2="5" y2="1.2" stroke="#5C0E0A" stroke-width="1.25" opacity="0.62"/>
+      <line x1="0" y1="3.1" x2="5" y2="3.1" stroke="#FF9E96" stroke-width="0.7" opacity="0.34"/>
+    </pattern>
+
+    <pattern id="hl_matteBell" width="6" height="6" patternUnits="userSpaceOnUse">
+      <path d="M0 0L6 6M6 0L0 6" stroke="#05070C" stroke-width="0.65" opacity="0.32"/>
+    </pattern>
+
+    <!-- Cylindrical 3D silk cord shading -->
+    <linearGradient id="hl_cord3D" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8A1A14"/>
+      <stop offset="36%" stop-color="#E24339"/>
+      <stop offset="56%" stop-color="#F26F66"/>
+      <stop offset="100%" stop-color="#7D1611"/>
     </linearGradient>
 
-    <!-- L2 Mark: identical geometry to hero-dark.svg & emblem-master.svg, tuned for washi light surface -->
-    <g id="hlShikoro">
-      <path d="M 88 710 L 316 692 L 366 786 C 370 796, 360 808, 342 810 C 266 818, 178 806, 96 780 L 84 762 Z" fill="url(#hlPlate)" stroke="#544F49" stroke-width="6.5" stroke-linejoin="round"/>
-      <path d="M 102 630 L 292 614 L 336 704 C 338 712, 330 720, 316 722 C 250 728, 176 724, 108 708 Z" fill="url(#hlPlate)" stroke="#544F49" stroke-width="6.5" stroke-linejoin="round"/>
-      <path d="M 118 548 L 266 538 L 304 618 C 305 625, 297 632, 284 634 C 232 638, 176 636, 124 624 Z" fill="url(#hlPlate)" stroke="#544F49" stroke-width="6.5" stroke-linejoin="round"/>
-      <g fill="#B82923">
-        <rect x="208" y="734" width="16" height="44" rx="4" transform="rotate(-12 216 756)"/>
-        <rect x="288" y="732" width="16" height="46" rx="4" transform="rotate(-17 296 755)"/>
-        <rect x="206" y="654" width="15" height="40" rx="4" transform="rotate(-12 213 674)"/>
-        <rect x="274" y="652" width="15" height="40" rx="4" transform="rotate(-16 281 672)"/>
+    <!-- Spherical black lacquered steel dome (R=86, center=(0,178)) -->
+    <radialGradient id="hl_domeSphere" cx="38%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="#4B5973"/>
+      <stop offset="32%" stop-color="#283246"/>
+      <stop offset="70%" stop-color="#161C28"/>
+      <stop offset="100%" stop-color="#0B0E15"/>
+    </radialGradient>
+
+    <!-- Low-profile flush tehen-kanamono steel -->
+    <linearGradient id="hl_tehenSteel" x1="-17" y1="0" x2="17" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#222938"/>
+      <stop offset="28%" stop-color="#A6B4CB"/>
+      <stop offset="46%" stop-color="#E6EDF8"/>
+      <stop offset="72%" stop-color="#4A576E"/>
+      <stop offset="100%" stop-color="#181E29"/>
+    </linearGradient>
+    <linearGradient id="hl_tehenTop" x1="-13" y1="88" x2="13" y2="93" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#58667F"/>
+      <stop offset="42%" stop-color="#D8E1F0"/>
+      <stop offset="100%" stop-color="#293346"/>
+    </linearGradient>
+
+    <!-- Curved lacquered armor plates & brow visor -->
+    <linearGradient id="hl_shPlate" x1="74" y1="216" x2="140" y2="290" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2D384F"/>
+      <stop offset="48%" stop-color="#1C2435"/>
+      <stop offset="100%" stop-color="#101520"/>
+    </linearGradient>
+    <linearGradient id="hl_visorFace" x1="0" y1="164" x2="0" y2="206" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#44526D"/>
+      <stop offset="38%" stop-color="#2B3548"/>
+      <stop offset="100%" stop-color="#171D28"/>
+    </linearGradient>
+
+    <!-- Approved G1: Smooth 2-axis 3D concave bell gradient + soft radial neck penumbra (ZERO hard lines!) -->
+    <linearGradient id="hl_hollowG1Vert" x1="0" y1="205" x2="0" y2="312" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#05070B"/>
+      <stop offset="38%" stop-color="#121824"/>
+      <stop offset="76%" stop-color="#253045"/>
+      <stop offset="100%" stop-color="#394863"/>
+    </linearGradient>
+    <radialGradient id="hl_hollowG1NeckShadow" cx="0" cy="256" r="114" fx="0" fy="244" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#04060A" stop-opacity="0.96"/>
+      <stop offset="46%" stop-color="#05080D" stop-opacity="0.78"/>
+      <stop offset="74%" stop-color="#070B12" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#070B12" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- CNC brushed titanium menpo & cylindrical robotic neck -->
+    <linearGradient id="hl_tiLeft" x1="-68" y1="226" x2="0" y2="306" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C4CEE0"/>
+      <stop offset="42%" stop-color="#A1AEC4"/>
+      <stop offset="100%" stop-color="#7C89A0"/>
+    </linearGradient>
+    <linearGradient id="hl_tiRight" x1="0" y1="226" x2="68" y2="306" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7D8AA1"/>
+      <stop offset="52%" stop-color="#606C82"/>
+      <stop offset="100%" stop-color="#465063"/>
+    </linearGradient>
+    <linearGradient id="hl_neckWrap" x1="-46" y1="0" x2="46" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1B2230"/>
+      <stop offset="26%" stop-color="#6C7A92"/>
+      <stop offset="40%" stop-color="#9BA8BF"/>
+      <stop offset="58%" stop-color="#4C586E"/>
+      <stop offset="84%" stop-color="#1E2534"/>
+      <stop offset="100%" stop-color="#0E121A"/>
+    </linearGradient>
+
+    <!-- Forged ivory-steel kuwagata PR-fork horns -->
+    <linearGradient id="hl_hornLit" x1="0" y1="158" x2="168" y2="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EFEAE0"/>
+      <stop offset="55%" stop-color="#FAF7F0"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <linearGradient id="hl_hornShade" x1="0" y1="168" x2="168" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A69E92"/>
+      <stop offset="55%" stop-color="#C9C1B4"/>
+      <stop offset="100%" stop-color="#DDD6C9"/>
+    </linearGradient>
+
+    <!-- Exact geometric clips -->
+    <clipPath id="hl_domeClip">
+      <path d="M -86 178 A 86 86 0 0 1 86 178 L 86 184 L -86 184 Z"/>
+    </clipPath>
+    <clipPath id="hl_bellClip">
+      <path d="M -86 182 L 86 182 L 108 222 L 140 288 C 96 312 -96 312 -140 288 L -108 222 Z"/>
+    </clipPath>
+    <clipPath id="hl_shTier3Clip">
+      <path d="M 83 240 L 116 232 L 140 288 C 121 293 101 289 83 279 Z"/>
+    </clipPath>
+    <clipPath id="hl_shTier2Clip">
+      <path d="M 78 212 L 107 205 L 127 252 C 110 258 92 255 76 246 Z"/>
+    </clipPath>
+
+    <!-- Mirrored half-assemblies (drawn on RIGHT x >= 0, mirrored to LEFT via scale(-1, 1)) -->
+
+    <!-- Snug flared shikoro plates with authentic twin-cord sugake-odoshi silk lacing -->
+    <g id="hl_shikoro-half">
+      <!-- Tier 3 (bottom flare) -->
+      <path d="M 83 240 L 116 232 L 140 288 C 121 293 101 289 83 279 Z" fill="url(#hl_shPlate)"/>
+      <g clip-path="url(#hl_shTier3Clip)">
+        <path d="M 81 238 L 119 230 L 126 247 C 109 252 94 254 81 254 Z" fill="#05070B" opacity="0.88"/>
+        <!-- Vertical kozane plate seam bevels -->
+        <path d="M 94 248 L 100 286 M 113 244 L 122 290" stroke="#090D14" stroke-width="1.3"/>
+        <path d="M 95.3 248 L 101.3 286 M 114.3 244 L 123.3 290" stroke="#46546E" stroke-width="0.8" opacity="0.65"/>
+
+        <!-- Pair 1 (inner): Twin parallel 3D braided sugake-odoshi silk cords -->
+        <g>
+          <rect x="96.0" y="250" width="11.8" height="2.8" rx="0.9" transform="rotate(-11 101 251.5)" fill="#05070B"/>
+          <path d="M 97.0 251 L 101.2 250.5 L 107.2 282.0 L 103.0 282.5 Z" fill="url(#hl_cord3D)"/>
+          <path d="M 97.0 251 L 101.2 250.5 L 107.2 282.0 L 103.0 282.5 Z" fill="url(#hl_silkTwist)"/>
+          <path d="M 102.3 250.3 L 106.5 249.8 L 112.5 281.3 L 108.3 281.8 Z" fill="url(#hl_cord3D)"/>
+          <path d="M 102.3 250.3 L 106.5 249.8 L 112.5 281.3 L 108.3 281.8 Z" fill="url(#hl_silkTwist)"/>
+          <path d="M 96.7 250.5 L 106.8 249.5 L 108.3 257.5 L 98.2 258.5 Z" fill="#4A0A07" opacity="0.68"/>
+          <path d="M 102.2 280.4 L 113.4 279.2 L 114.0 282.6 L 102.8 283.8 Z" fill="#B5271F" stroke="#520D09" stroke-width="0.6"/>
+        </g>
+
+        <!-- Pair 2 (outer): Twin parallel 3D braided sugake-odoshi silk cords -->
+        <g>
+          <rect x="114.0" y="247" width="11.8" height="2.8" rx="0.9" transform="rotate(-14 119 248.5)" fill="#05070B"/>
+          <path d="M 115.0 248 L 119.2 247.4 L 126.1 280.2 L 121.9 280.8 Z" fill="url(#hl_cord3D)"/>
+          <path d="M 115.0 248 L 119.2 247.4 L 126.1 280.2 L 121.9 280.8 Z" fill="url(#hl_silkTwist)"/>
+          <path d="M 120.3 247.2 L 124.5 246.6 L 131.4 279.4 L 127.2 280.0 Z" fill="url(#hl_cord3D)"/>
+          <path d="M 120.3 247.2 L 124.5 246.6 L 131.4 279.4 L 127.2 280.0 Z" fill="url(#hl_silkTwist)"/>
+          <path d="M 114.7 247.6 L 124.8 246.3 L 126.4 254.5 L 116.3 255.8 Z" fill="#4A0A07" opacity="0.68"/>
+          <path d="M 121.2 278.5 L 132.4 276.9 L 133.2 280.4 L 122.0 282.0 Z" fill="#B5271F" stroke="#520D09" stroke-width="0.6"/>
+        </g>
+
+        <path d="M 114 232 L 116 232 L 140 288 L 136 288 Z" fill="#4C5B76" opacity="0.75"/>
       </g>
+      <path d="M 116 232 L 140 288 C 121 293 101 289 83 279 L 83 240" stroke="#080B10" stroke-width="2.2" fill="none" stroke-linejoin="miter"/>
+      <path d="M 116.4 233.5 L 139.6 287.6" stroke="#7686A2" stroke-width="1.5" fill="none" stroke-linecap="butt"/>
+      <path d="M 83.5 279 C 101 288.5 121 292.5 139.6 287.6" stroke="#9EB0CC" stroke-width="2.2" fill="none" stroke-linejoin="miter" stroke-linecap="butt"/>
+
+      <!-- Tier 2 (middle flare) -->
+      <path d="M 78 212 L 107 205 L 127 252 C 110 258 92 255 76 246 Z" fill="url(#hl_shPlate)"/>
+      <g clip-path="url(#hl_shTier2Clip)">
+        <path d="M 76 210 L 109 203 L 115 221 C 101 225 88 227 76 227 Z" fill="#05070B" opacity="0.88"/>
+        <g>
+          <path d="M 88.5 223 L 92.6 222.5 L 98.0 252.8 L 93.9 253.3 Z" fill="url(#hl_cord3D)"/>
+          <path d="M 88.5 223 L 92.6 222.5 L 98.0 252.8 L 93.9 253.3 Z" fill="url(#hl_silkTwist)"/>
+          <path d="M 93.7 222.3 L 97.8 221.8 L 103.2 252.1 L 99.1 252.6 Z" fill="url(#hl_cord3D)"/>
+          <path d="M 93.7 222.3 L 97.8 221.8 L 103.2 252.1 L 99.1 252.6 Z" fill="url(#hl_silkTwist)"/>
+          <path d="M 88.2 222.6 L 98.1 221.5 L 99.4 228.5 L 89.5 229.6 Z" fill="#4A0A07" opacity="0.65"/>
+          <path d="M 93.1 249.2 L 103.7 248.0 L 104.3 251.1 L 93.7 252.3 Z" fill="#B5271F" stroke="#520D09" stroke-width="0.6"/>
+        </g>
+        <g>
+          <path d="M 105.0 220 L 109.1 219.4 L 115.4 250.6 L 111.3 251.2 Z" fill="url(#hl_cord3D)"/>
+          <path d="M 105.0 220 L 109.1 219.4 L 115.4 250.6 L 111.3 251.2 Z" fill="url(#hl_silkTwist)"/>
+          <path d="M 110.2 219.2 L 114.3 218.6 L 120.6 249.8 L 116.5 250.4 Z" fill="url(#hl_cord3D)"/>
+          <path d="M 110.2 219.2 L 114.3 218.6 L 120.6 249.8 L 116.5 250.4 Z" fill="url(#hl_silkTwist)"/>
+          <path d="M 104.7 219.6 L 114.6 218.3 L 116.1 225.5 L 106.2 226.8 Z" fill="#4A0A07" opacity="0.65"/>
+          <path d="M 110.5 247.0 L 121.1 245.5 L 121.8 248.7 L 111.2 250.2 Z" fill="#B5271F" stroke="#520D09" stroke-width="0.6"/>
+        </g>
+        <path d="M 105 205 L 107 205 L 127 252 L 123 252 Z" fill="#4C5B76" opacity="0.75"/>
+      </g>
+      <path d="M 107 205 L 127 252 C 110 258 92 255 76 246 L 78 212" stroke="#080B10" stroke-width="2.2" fill="none" stroke-linejoin="miter"/>
+      <path d="M 107.5 206.5 L 126.6 251.5" stroke="#7686A2" stroke-width="1.5" fill="none" stroke-linecap="butt"/>
+      <path d="M 81.0 248.3 C 96 255.2 112 257.2 126.6 251.5" stroke="#93A4C0" stroke-width="2.1" fill="none" stroke-linejoin="miter" stroke-linecap="butt"/>
     </g>
 
-    <g id="hlDome">
-      <path d="M 0 274 C 118 274, 206 364, 212 490 L 0 490 Z" fill="url(#hlPlate)"/>
-      <path d="M 0 276 C 60 290, 101 384, 106 486" stroke="#8F887E" stroke-width="5.5" stroke-linecap="round"/>
-      <path d="M 0 274 C 118 274, 206 364, 212 490" stroke="#111315" stroke-width="7.5" stroke-linecap="round"/>
+    <!-- Spherical meridian ribs (R=86, terminating cleanly on r=17 tehen circle) -->
+    <g id="hl_meridian-half">
+      <path d="M 6.9 94.9 C 19.2 101.8 31.8 135.0 35.0 178.0" stroke="#06080D" stroke-width="3.5" fill="none"/>
+      <path d="M 8.2 95.1 C 20.5 102.0 33.1 135.0 36.3 178.0" stroke="#8A99B4" stroke-width="1.05" fill="none"/>
+      <path d="M 12.6 94.5 C 34.2 102.8 58.4 135.0 63.9 178.0" stroke="#06080D" stroke-width="3.3" fill="none"/>
+      <path d="M 13.9 94.7 C 35.5 103.0 59.7 135.0 65.2 178.0" stroke="#6E7D98" stroke-width="0.95" fill="none"/>
+      <path d="M 16.2 94.0 C 45.8 103.8 75.2 136.0 81.8 178.0" stroke="#06080D" stroke-width="2.9" fill="none"/>
+      <path d="M 17.3 94.2 C 46.9 104.0 76.3 136.0 82.9 178.0" stroke="#525F78" stroke-width="0.85" fill="none"/>
     </g>
 
-    <g id="hlFukigaeshi">
-      <path d="M 212 496 C 254 480, 294 470, 326 468 C 340 468, 350 478, 354 492 L 372 562 C 376 576, 368 592, 354 600 L 276 634 C 262 640, 248 632, 244 618 L 210 510 C 208 503, 209 498, 212 496 Z" fill="url(#hlPlate)" stroke="#111315" stroke-width="7.5" stroke-linejoin="round"/>
-      <path d="M 236 514 C 268 502, 296 495, 320 494 C 327 494, 333 500, 335 507 L 348 560 C 350 568, 346 575, 338 579 L 278 606 C 271 609, 264 605, 261 597 L 234 522 C 233 518, 234 515, 236 514 Z" fill="#14181E" stroke="#C6322B" stroke-width="4.5" stroke-linejoin="round"/>
-      <circle cx="294" cy="548" r="15" fill="#D9453D"/>
+    <!-- Snug folded fukigaeshi ear turnbacks (solid steel panel + twin braided silk lacing!) -->
+    <g id="hl_fukigaeshi-half">
+      <path d="M 78 186 L 124 171 L 141 214 L 130 227 L 87 246 L 76 235 Z" fill="#04060A" opacity="0.62"/>
+      <path d="M 78 182 L 122 166 L 132 174 L 139 208 L 130 220 L 89 239 L 79 231 L 76 189 Z" fill="url(#hl_shPlate)" stroke="#080B10" stroke-width="2.2" stroke-linejoin="miter"/>
+      <path d="M 79 183 L 121 168 L 130 175 L 126 184 L 84 198 Z" fill="#4E5E7A"/>
+      <path d="M 84 198 L 126 184" stroke="#080B10" stroke-width="1.4"/>
+      <path d="M 130 175 L 138 208 L 129 219 L 125 213 L 132 205 L 126 184 Z" fill="#323D54"/>
+      <!-- Solid recessed dark lacquered steel armor panel -->
+      <path d="M 86 199 L 122 186 L 129 208 L 93 226 Z" fill="url(#hl_shPlate)" stroke="#0B0F17" stroke-width="1.3"/>
+      <path d="M 86.5 199.5 L 121.8 186.8 L 123.5 192.6 L 88.2 205.3 Z" fill="#070A10" opacity="0.65"/>
+      <line x1="107.0" y1="192.5" x2="111.8" y2="214.5" stroke="#0B0F17" stroke-width="1.2"/>
+      <line x1="108.2" y1="192.1" x2="113.0" y2="214.1" stroke="#46546E" stroke-width="0.7" opacity="0.65"/>
+      <!-- Twin vertical braided silk lacing pairs -->
+      <g>
+        <rect x="94.8" y="196.6" width="10.8" height="2.3" rx="0.8" transform="rotate(-20 100 197.8)" fill="#070A10"/>
+        <rect x="109.2" y="191.4" width="10.8" height="2.3" rx="0.8" transform="rotate(-20 114.6 192.5)" fill="#070A10"/>
+        <path d="M 95.5 198.2 L 99.6 196.7 L 104.3 217.5 L 100.2 219.0 Z" fill="url(#hl_cord3D)"/>
+        <path d="M 95.5 198.2 L 99.6 196.7 L 104.3 217.5 L 100.2 219.0 Z" fill="url(#hl_silkTwist)"/>
+        <path d="M 100.8 196.2 L 104.9 194.7 L 109.6 215.5 L 105.5 217.0 Z" fill="url(#hl_cord3D)"/>
+        <path d="M 100.8 196.2 L 104.9 194.7 L 109.6 215.5 L 105.5 217.0 Z" fill="url(#hl_silkTwist)"/>
+        <path d="M 109.8 193.0 L 113.9 191.5 L 118.6 212.3 L 114.5 213.8 Z" fill="url(#hl_cord3D)"/>
+        <path d="M 109.8 193.0 L 113.9 191.5 L 118.6 212.3 L 114.5 213.8 Z" fill="url(#hl_silkTwist)"/>
+        <path d="M 115.1 191.0 L 119.2 189.5 L 123.9 210.3 L 119.8 211.8 Z" fill="url(#hl_cord3D)"/>
+        <path d="M 115.1 191.0 L 119.2 189.5 L 123.9 210.3 L 119.8 211.8 Z" fill="url(#hl_silkTwist)"/>
+      </g>
+      <path d="M 92.5 222.8 L 127.6 205.4 L 128.8 208.7 L 93.7 226.1 Z" fill="#C93128" stroke="#520D09" stroke-width="0.6"/>
+      <path d="M 79 182.5 L 121.5 167 L 131.5 174.5" stroke="#F2F6FC" stroke-width="2" fill="none" stroke-linejoin="miter"/>
+      <path d="M 131.5 174.5 L 138.5 208 L 129.5 219.5 L 89 238.2 L 79.8 230.6" stroke="#8C9DB8" stroke-width="1.7" fill="none" stroke-linejoin="miter"/>
     </g>
 
-    <g id="hlKuwagata">
-      <path d="M 0 434 L 0 388 C 16 370, 56 348, 108 312 C 172 268, 206 202, 174 144 C 194 136, 212 142, 224 162 C 256 122, 306 100, 378 104 C 324 160, 294 224, 232 282 C 168 342, 76 382, 24 404 C 10 410, 0 416, 0 434 Z" fill="url(#hlHornUp)"/>
-      <path d="M 0 434 C 0 416, 10 410, 24 404 C 76 382, 168 342, 232 282 C 294 224, 324 160, 378 104 C 334 176, 304 246, 240 308 C 178 368, 86 402, 24 428 L 22 434 Z" fill="url(#hlHornLo)"/>
-      <path d="M 0 388 C 16 370, 56 348, 108 312 C 172 268, 206 202, 174 144 C 194 136, 212 142, 224 162 C 256 122, 306 100, 378 104 C 334 176, 304 246, 240 308 C 178 368, 86 402, 24 428 L 22 434" stroke="#111315" stroke-width="13" stroke-linejoin="round" stroke-linecap="round"/>
-      <path d="M 0 432 C 0 416, 10 410, 24 404 C 76 382, 168 342, 232 282 C 290 228, 320 170, 364 114" stroke="#544F49" stroke-width="5.5" stroke-linecap="round"/>
+    <!-- Fuller calm luminous washi-ivory robotic optical lens (clean, zero stray side ticks) -->
+    <g id="hl_optic-half">
+      <path d="M 13 211 L 56 208.8 L 52.8 225.2 L 16 226.8 Z" fill="#040508" stroke="#3B475C" stroke-width="1.2"/>
+      <path d="M 15 213 L 53.8 211 L 51.0 223.2 L 17.5 224.8 Z" fill="#F8F4EB"/>
+      <path d="M 16.5 214.4 L 52.2 212.5 L 51.4 217.2 L 17.2 219.0 Z" fill="#FFFFFF"/>
+      <path d="M 17.8 222.6 L 51.3 221.1 L 51.0 223.2 L 17.5 224.8 Z" fill="#CBC3B6"/>
     </g>
+
+    <!-- Faceted ivory-steel kuwagata PR-fork horn -->
+    <g id="hl_kuwagata-half">
+      <path d="M 0 163 L 0 137 C 18 123 44 105 68 78 C 83 60 89 44 81 27 C 93 24 104 30 109 41 C 125 24 146 16 172 19 C 151 52 134 86 105 115 C 76 142 39 160 6 170 Z" fill="#080A0F"/>
+      <path d="M 0 162 L 0 141 C 18 127 45 109 70 81 C 86 63 92 46 84 29 C 94 27 103 33 107 45 C 123 27 144 19 167 22 C 142 47 124 75 94 101 C 66 126 32 141 0 153 Z" fill="url(#hl_hornLit)"/>
+      <path d="M 0 162 L 0 141 C 18 127 45 109 70 81 C 86 63 92 46 84 29 C 94 27 103 33 107 45 C 123 27 144 19 167 22 C 142 47 124 75 94 101 C 66 126 32 141 0 153 Z" fill="url(#hl_brushedTi)" opacity="0.35"/>
+      <path d="M 161 23 C 141 24 122 33 109 49" stroke="#FFFFFF" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+      <path d="M 0 162 L 0 153 C 32 141 66 126 94 101 C 124 75 142 47 167 22 C 147 53 132 84 103 112 C 75 139 38 156 8 166 Z" fill="url(#hl_hornShade)"/>
+      <path d="M 0 153 C 32 141 66 126 94 101 C 122 76 139 50 161 27" stroke="#756E63" stroke-width="2" fill="none" stroke-linecap="round"/>
+      <path d="M 0 151.6 C 32 139.6 66 124.6 93.5 99.6 C 121.5 74.6 138.5 48.6 160.5 25.6" stroke="#FFFFFF" stroke-width="0.9" fill="none" opacity="0.8"/>
+      <path d="M 63 116 C 81 93 94 69 90 39" stroke="#9C9589" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+    </g>
+  
   </defs>
 
-  <rect x="0.5" y="0.5" width="959" height="219" rx="14" fill="#F6F3EC" stroke="#E3DDD0"/>
-  <line x1="232" y1="36" x2="232" y2="184" stroke="#E3DDD0" stroke-width="1"/>
+  <!-- Canvas & hairline architectural grid -->
+  <rect x="0.5" y="0.5" width="959" height="249" rx="14" fill="#F6F3EC" stroke="#E3DDD0"/>
 
-  <!-- L2 PR-Kabuto Emblem centered cleanly in the left panel -->
-  <g transform="translate(116, 110) scale(0.222) translate(0, -481)">
-    <circle cx="0" cy="312" r="168" fill="url(#hlSun)"/>
-    <path d="M -212 504 L 212 504 L 236 742 L 122 802 L -122 802 L -236 742 Z" fill="#090B0E"/>
-    <use href="#hlShikoro"/>
-    <use href="#hlShikoro" transform="scale(-1, 1)"/>
-    <path d="M -102 762 C -50 778, 50 778, 102 762 L 118 836 C 58 856, -58 856, -118 836 Z" fill="url(#hlPlate)" stroke="#544F49" stroke-width="6.5" stroke-linejoin="round"/>
-    <path d="M -154 550 C -82 534, 82 534, 154 550 L 146 644 L 96 734 L -96 734 L -146 644 Z" fill="#080A0D"/>
-    <path d="M -146 626 L -82 642 L -34 628 L 0 604 L 34 628 L 82 642 L 146 626 L 130 704 L 92 746 L 44 768 L 0 776 L -44 768 L -92 746 L -130 704 Z" fill="url(#hlPlate)" stroke="#C7C1B7" stroke-width="6.5" stroke-linejoin="round"/>
-    <path d="M -134 664 L -62 678 L 0 664 L 62 678 L 134 664 M -64 696 L 0 688 L 64 696" stroke="#8F887E" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <use href="#hlDome"/>
-    <use href="#hlDome" transform="scale(-1, 1)"/>
-    <path d="M 0 276 L 0 470" stroke="#8F887E" stroke-width="5.5"/>
-    <ellipse cx="0" cy="275" rx="44" ry="14" fill="#1E242D" stroke="#DFD9CD" stroke-width="6"/>
-    <ellipse cx="0" cy="271" rx="16" ry="5.5" fill="#D9453D"/>
-    <use href="#hlFukigaeshi"/>
-    <use href="#hlFukigaeshi" transform="scale(-1, 1)"/>
-    <path d="M -226 512 C -128 486, 128 486, 226 512 L 204 574 C 114 548, -114 548, -204 574 Z" fill="#0B0D11"/>
-    <path d="M -224 504 C -126 478, 126 478, 224 504 L 202 562 C 112 536, -112 536, -202 562 Z" fill="url(#hlPlate)" stroke="#F6F3EC" stroke-width="8" stroke-linejoin="round"/>
-    <use href="#hlKuwagata"/>
-    <use href="#hlKuwagata" transform="scale(-1, 1)"/>
-    <path d="M -40 436 L 40 436 L 48 458 L 36 516 L 0 528 L -36 516 L -48 458 Z" fill="#1E242D" stroke="#F6F3EC" stroke-width="8" stroke-linejoin="round"/>
-    <circle cx="0" cy="482" r="17" fill="#D9453D"/>
-    <rect x="-28" y="426" width="56" height="14" rx="4" fill="#2A313C" stroke="#F6F3EC" stroke-width="5.5"/>
+  <!-- Seamless left emblem column (zero inner box, subtle ambient radial halo) -->
+  <rect x="1" y="1" width="262.5" height="248" rx="13" fill="url(#hl_stageGlow)"/>
+  <line x1="264" y1="0" x2="264" y2="250" stroke="#E3DDD0" stroke-width="1"/>
+  <line x1="264" y1="186" x2="960" y2="186" stroke="#E3DDD0" stroke-width="1"/>
+
+  <!-- 4 symmetrical corner registration crosshairs (16px inset from all 4 edges) -->
+  <g stroke="#C2B9AA" stroke-width="1">
+    <path d="M11 16H21M16 11V21"/>
+    <path d="M939 16H949M944 11V21"/>
+    <path d="M11 234H21M16 229V239"/>
+    <path d="M939 234H949M944 229V239"/>
   </g>
 
-  <!-- Title & positioning -->
-  <text x="272" y="92" fill="#111315" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="44" font-weight="700" letter-spacing="-0.03em">PR Samurai</text>
-  <text x="274" y="126" fill="#544F49" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="400">Read-only GitHub PR reviewer for bb &#8212; no webhooks, fail-closed.</text>
+  <!-- Emblem optically centered in left 264x250 column -->
+  <g filter="url(#hl_softDrop)" transform="translate(132, 126) scale(0.505) translate(0, -199)">
 
-  <line x1="274" y1="146" x2="880" y2="146" stroke="#E3DDD0" stroke-width="1"/>
-  <text x="274" y="172" fill="#B82923" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="600" letter-spacing="0.08em">GI  &#183;  MAKOTO  &#183;  YU  &#183;  REI  &#183;  MEIYO</text>
+
+    <!-- 1. Matte-Textured Hollow Concave Shikoro Bell Interior (Approved G1 smooth 3D gradient + soft neck penumbra!) -->
+    <g clip-path="url(#hl_bellClip)">
+      <rect x="-144" y="180" width="288" height="136" fill="url(#hl_hollowG1Vert)"/>
+      <rect x="-144" y="180" width="288" height="136" fill="url(#hl_matteBell)"/>
+      <!-- Curved inner lining ribs -->
+      <path d="M -120 264 C -64 280 64 280 120 264" stroke="#0C111B" stroke-width="1.7" fill="none" opacity="0.72"/>
+      <path d="M -120 265.4 C -64 281.4 64 281.4 120 265.4" stroke="#3F4B62" stroke-width="0.7" fill="none" opacity="0.45"/>
+      <path d="M -132 283 C -70 301 70 301 132 283" stroke="#0C111B" stroke-width="1.7" fill="none" opacity="0.72"/>
+      <!-- Smooth radial neck & jaw cast penumbra (ZERO hard straight-line shadow edge!) -->
+      <rect x="-144" y="180" width="288" height="136" fill="url(#hl_hollowG1NeckShadow)"/>
+    </g>
+    <!-- Continuous rolled bottom rim terminating flush with Tier 3 corners -->
+    <path d="M -139.2 288.2 C -94 311 94 311 139.2 288.2" stroke="#070A0F" stroke-width="4.4" fill="none" stroke-linecap="butt"/>
+    <path d="M -139.2 288.2 C -94 311 94 311 139.2 288.2" stroke="#92A3BE" stroke-width="2.1" fill="none" stroke-linecap="butt"/>
+
+    <!-- 2. Outer Flared Shikoro Plates (subtle upper-left directional shade glaze on right side) -->
+    <use href="#hl_shikoro-half" transform="scale(-1, 1)"/>
+    <use href="#hl_shikoro-half"/>
+    <path d="M 76 204 L 142 204 L 142 294 L 76 294 Z" fill="#06080D" opacity="0.14" clip-path="url(#hl_shTier3Clip)"/>
+    <path d="M 76 204 L 130 204 L 130 260 L 76 260 Z" fill="#06080D" opacity="0.14" clip-path="url(#hl_shTier2Clip)"/>
+
+    <!-- 3. Proportional Solid 3D Cylindrical Articulated Robotic Neck (wider, matches fuller head!) -->
+    <g id="hl_robot-neck">
+      <path d="M -44 282 L 44 282 L 48 354 C 20 364 -20 364 -48 354 Z" fill="url(#hl_neckWrap)"/>
+      <path d="M -44 282 L 44 282 L 48 354 C 20 364 -20 364 -48 354 Z" fill="url(#hl_brushedTi)" opacity="0.65"/>
+      <path d="M -44 284 L -31 284 L -36 353 L -50 350 Z" fill="#4E5B73" stroke="#8C9AB2" stroke-width="1"/>
+      <path d="M 44 284 L 31 284 L 36 353 L 50 350 Z" fill="#2E3748" stroke="#64728A" stroke-width="1"/>
+      <path d="M -45 307 Q 0 321 45 307" stroke="#070A0F" stroke-width="4.5" fill="none"/>
+      <path d="M -44 309.8 Q 0 323.8 44 309.8" stroke="#B6C4DC" stroke-width="1.2" fill="none" opacity="0.85"/>
+      <path d="M -46 326 Q 0 340 46 326" stroke="#070A0F" stroke-width="4.5" fill="none"/>
+      <path d="M -45 328.8 Q 0 342.8 45 328.8" stroke="#B6C4DC" stroke-width="1.2" fill="none" opacity="0.85"/>
+      <path d="M -48 280 L 48 280 L 49 301 C 20 317 -20 317 -49 301 Z" fill="#04060A" opacity="0.86"/>
+    </g>
+
+    <!-- 4. High Curved Armored Gorget Collar (Nodowa — scaled to fuller neck!) -->
+    <g id="hl_nodowa-collar">
+      <path d="M -60 341 Q 0 362 60 341 L 66 369 Q 0 389 -66 369 Z" fill="#171E2C"/>
+      <path d="M -60 341 Q -13 357 13 357 L 13 378.2 Q -24 379.5 -66 369 Z" fill="#2B374C"/>
+      <path d="M -60 341 Q 0 362 60 341" stroke="#B8C5DC" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+      <path d="M -61 347.5 Q 0 368.5 61 347.5" stroke="#090C12" stroke-width="1.6" fill="none"/>
+      <!-- 3 twin-cord sugake-odoshi silk lacing pairs on the nodowa gorget -->
+      <path d="M -40.5 352.8 L -36.5 354.1 L -38.3 369.6 L -42.3 368.3 Z" fill="url(#hl_cord3D)"/>
+      <path d="M -40.5 352.8 L -36.5 354.1 L -38.3 369.6 L -42.3 368.3 Z" fill="url(#hl_silkTwist)"/>
+      <path d="M -35.2 354.4 L -31.2 355.7 L -33.0 371.2 L -37.0 369.9 Z" fill="url(#hl_cord3D)"/>
+      <path d="M -35.2 354.4 L -31.2 355.7 L -33.0 371.2 L -37.0 369.9 Z" fill="url(#hl_silkTwist)"/>
+      <path d="M -42.8 366.2 L -32.4 369.4 L -32.8 371.9 L -43.2 368.7 Z" fill="#B5271F" stroke="#520D09" stroke-width="0.5"/>
+
+      <path d="M -5.0 359.0 L -0.9 359.0 L -0.9 374.5 L -5.0 374.5 Z" fill="url(#hl_cord3D)"/>
+      <path d="M -5.0 359.0 L -0.9 359.0 L -0.9 374.5 L -5.0 374.5 Z" fill="url(#hl_silkTwist)"/>
+      <path d="M 0.9 359.0 L 5.0 359.0 L 5.0 374.5 L 0.9 374.5 Z" fill="url(#hl_cord3D)"/>
+      <path d="M 0.9 359.0 L 5.0 359.0 L 5.0 374.5 L 0.9 374.5 Z" fill="url(#hl_silkTwist)"/>
+      <path d="M -5.6 372.2 L 5.6 372.2 L 5.6 374.8 L -5.6 374.8 Z" fill="#B5271F" stroke="#520D09" stroke-width="0.5"/>
+
+      <path d="M 31.2 355.7 L 35.2 354.4 L 37.0 369.9 L 33.0 371.2 Z" fill="url(#hl_cord3D)"/>
+      <path d="M 31.2 355.7 L 35.2 354.4 L 37.0 369.9 L 33.0 371.2 Z" fill="url(#hl_silkTwist)"/>
+      <path d="M 36.5 354.1 L 40.5 352.8 L 42.3 368.3 L 38.3 369.6 Z" fill="url(#hl_cord3D)"/>
+      <path d="M 36.5 354.1 L 40.5 352.8 L 42.3 368.3 L 38.3 369.6 Z" fill="url(#hl_silkTwist)"/>
+      <path d="M 32.4 369.4 L 42.8 366.2 L 43.2 368.7 L 32.8 371.9 Z" fill="#B5271F" stroke="#520D09" stroke-width="0.5"/>
+
+      <path d="M -66 369 Q 0 389 66 369" stroke="#7887A1" stroke-width="2.1" fill="none" stroke-linecap="round"/>
+    </g>
+
+    <!-- 5. Fuller Recessed Optical Visor Bay + Calm Washi-Ivory Optics (snug fit inside helmet!) -->
+    <g id="hl_optical-bay">
+      <path d="M -71 193 L 71 193 L 67 241 L 0 250 L -67 241 Z" fill="#05070B" stroke="#384459" stroke-width="2"/>
+      <path d="M -67 199 L 67 199 L 65 211 L -65 211 Z" fill="#121824"/>
+      <path d="M -60 232 L 60 232 L 58 238 L -58 238 Z" fill="#151D2B" opacity="0.75"/>
+      <use href="#hl_optic-half"/>
+      <use href="#hl_optic-half" transform="scale(-1, 1)"/>
+      <path d="M -11 201 L 11 201 L 9 231 L 0 236 L -9 231 Z" fill="#6F7B90"/>
+      <path d="M -11 201 L 0 201 L 0 236 L -9 231 Z" fill="#A9B5CA"/>
+      <line x1="0" y1="202" x2="0" y2="235" stroke="#E2E8F2" stroke-width="0.9" opacity="0.7"/>
+    </g>
+
+    <!-- 6. Fuller CNC-Milled Brushed Titanium Menpo Faceplate (snug, heroic fit inside kabuto!) -->
+    <g id="hl_robot-menpo">
+      <path d="M -70 230 L 70 230 L 61 280 L 35 301 L 0 310 L -35 301 L -61 280 Z" fill="#040509"/>
+      <path d="M -68 229 L -29 240 L 0 225 L 29 240 L 68 229 L 59 277 L 34 297 L 0 305 L -34 297 L -59 277 Z" fill="url(#hl_tiLeft)"/>
+      <path d="M 0 225 L 29 240 L 68 229 L 59 277 L 34 297 L 0 305 Z" fill="url(#hl_tiRight)"/>
+      <path d="M -68 229 L -29 240 L 0 225 L 29 240 L 68 229 L 59 277 L 34 297 L 0 305 L -34 297 L -59 277 Z" fill="url(#hl_brushedTi)"/>
+      <path d="M -66 231 L -29 242 L -32 254 L -61 247 Z" fill="#CED7E6" opacity="0.55"/>
+      <path d="M 66 231 L 29 242 L 32 254 L 61 247 Z" fill="#8A96AD" opacity="0.45"/>
+      <path d="M -59 277 L -34 297 L 0 305 L 34 297 L 59 277 L 52 271 L 29 289 L 0 296 L -29 289 L -52 271 Z" fill="#394354"/>
+      <path d="M -12.5 232 L 0 225 L 12.5 232 L 10 253 L -10 253 Z" fill="#D0D9E8"/>
+      <path d="M 0 225 L 12.5 232 L 10 253 L 0 253 Z" fill="#8B97AB"/>
+      <line x1="0" y1="226" x2="0" y2="252" stroke="#FFFFFF" stroke-width="0.9" opacity="0.7"/>
+      <path d="M -68 229 L -29 240 L 0 225 L 29 240 L 68 229" stroke="#F4F7FC" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+      <!-- 3 Milled Respirator Slots -->
+      <path d="M -33 257 L 33 257 L 30.2 264 L -30.2 264 Z" fill="#07090E"/>
+      <path d="M -33 257 L 33 257 L 32.1 258.9 L -32.1 258.9 Z" fill="#1C2330"/>
+      <line x1="-29.8" y1="264.8" x2="29.8" y2="264.8" stroke="#EDF2FA" stroke-width="1.25"/>
+      <path d="M -27 269 L 27 269 L 24.2 276 L -24.2 276 Z" fill="#07090E"/>
+      <path d="M -27 269 L 27 269 L 26.1 270.9 L -26.1 270.9 Z" fill="#1C2330"/>
+      <line x1="-23.8" y1="276.8" x2="23.8" y2="276.8" stroke="#EDF2FA" stroke-width="1.25"/>
+      <path d="M -20.5 281 L 20.5 281 L 17.8 287.5 L -17.8 287.5 Z" fill="#07090E"/>
+      <line x1="-17.4" y1="288.2" x2="17.4" y2="288.2" stroke="#E4EBF6" stroke-width="1.15"/>
+    </g>
+
+    <!-- 7. Snug Spherical Suji-Bachi Dome (R=86, 7 Spherical Meridians Stopping at Tehen Ring) -->
+    <g id="hl_suji-bachi-dome">
+      <g clip-path="url(#hl_domeClip)">
+        <path d="M -86 178 A 86 86 0 0 1 86 178 L 86 184 L -86 184 Z" fill="url(#hl_domeSphere)"/>
+        <path d="M -48 112 C -20 101 20 101 48 112 L 41 131 C 17 122 -17 122 -41 131 Z" fill="#677896" opacity="0.28"/>
+        <use href="#hl_meridian-half"/>
+        <use href="#hl_meridian-half" transform="scale(-1, 1)"/>
+        <line x1="0" y1="95.3" x2="0" y2="178" stroke="#06080D" stroke-width="3.7"/>
+        <line x1="-1.3" y1="95.3" x2="-1.3" y2="178" stroke="#9AA9C4" stroke-width="1.1"/>
+        <!-- Curved brow ambient shadow following mabizashi visor arch (no flat horizontal band!) -->
+        <path d="M -88 172 C -52 159 -20 157 0 165 C 20 157 52 159 88 172 L 88 186 L -88 186 Z" fill="#07090E" opacity="0.78"/>
+      </g>
+      <!-- Continuous steel backlight rim reaching flush into tehen collar (zero gap!) -->
+      <path d="M -82 158 A 86 86 0 0 1 -17.2 93.7 M 17.2 93.7 A 86 86 0 0 1 82 158" stroke="#8596B2" stroke-width="1.8" fill="none" opacity="0.72"/>
+    </g>
+
+    <!-- 8. Low-Profile Flush Tehen-Kanamono Clamping Ring (Tangent to R=86 Sphere) -->
+    <g id="hl_tehen-kanamono">
+      <path d="M -17.6 93.9 C -10.5 96.8 10.5 96.8 17.6 93.9 L 17.0 95.6 C 10.0 98.4 -10.0 98.4 -17.0 95.6 Z" fill="#04060A" opacity="0.88"/>
+      <path d="M -17.2 93.7 C -10.5 96.4 10.5 96.4 17.2 93.7 L 14.3 91.0 C 8.6 92.9 -8.6 92.9 -14.3 91.0 Z" fill="url(#hl_tehenSteel)" stroke="#0A0E16" stroke-width="0.7" stroke-linejoin="round"/>
+      <path d="M -14.1 91.2 C -8.5 92.9 8.5 92.9 14.1 91.2" stroke="#EDF3FC" stroke-width="0.85" fill="none"/>
+      <path d="M -12.4 91.2 C -7.4 92.7 7.4 92.7 12.4 91.2 C 9.0 88.9 4.5 88.1 0 88.1 C -4.5 88.1 -9.0 88.9 -12.4 91.2 Z" fill="url(#hl_tehenTop)" stroke="#0A0E16" stroke-width="0.7"/>
+      <path d="M -7.1 90.1 C -3.9 91.0 3.9 91.0 7.1 90.1 C 3.9 89.2 -3.9 89.2 -7.1 90.1 Z" fill="#18202E" stroke="#B6C4DC" stroke-width="0.6"/>
+    </g>
+
+    <!-- 9. Snug Folded Fukigaeshi Ear Turnbacks (subtle right-side shade glaze for unified top-left light) -->
+    <use href="#hl_fukigaeshi-half" transform="scale(-1, 1)"/>
+    <use href="#hl_fukigaeshi-half"/>
+    <path d="M 78 182 L 122 166 L 132 174 L 139 208 L 130 220 L 89 239 L 79 231 L 76 189 Z" fill="#06080D" opacity="0.14"/>
+
+    <!-- 10. Peaked Forged Mabizashi Brow Visor (hugs the R=86 dome snugly!) -->
+    <g id="hl_mabizashi">
+      <path d="M -88 182 C -53 169 -21 167 0 175 C 21 167 53 169 88 182 L 80 212 C 47 200 21 198 0 206 C -21 198 -47 200 -80 212 Z" fill="#04060A"/>
+      <path d="M -86 178 C -52 165 -21 163 0 171 C 21 163 52 165 86 178 L 78 203 C 46 191 21 189 0 197 C -21 189 -46 191 -78 203 Z" fill="url(#hl_visorFace)"/>
+      <path d="M -82 189 C -49 177 -20 175 0 183 C 20 175 49 177 82 189" stroke="#536380" stroke-width="1.4" fill="none"/>
+      <path d="M -85 178 C -52 165 -21 163 0 171 C 21 163 52 165 85 178" stroke="#F4F7FC" stroke-width="3.6" fill="none" stroke-linecap="round"/>
+    </g>
+
+    <!-- 11. Faceted Ivory-Steel Kuwagata PR-Fork Horns -->
+    <use href="#hl_kuwagata-half"/>
+    <use href="#hl_kuwagata-half" transform="scale(-1, 1)"/>
+
+    <!-- 12. Machined Haraidate Brow Clamp + Matte-Enamel Vermilion Hanko Merge Seal -->
+    <g id="hl_haraidate">
+      <!-- Integrated chamfered dark-steel horn collar (no jarring white rectangular tooth!) -->
+      <path d="M -14 148 L 14 148 L 16 155 L -16 155 Z" fill="#2A354A" stroke="#080B10" stroke-width="1.2" stroke-linejoin="miter"/>
+      <line x1="-13" y1="149.2" x2="13" y2="149.2" stroke="#B6C4DC" stroke-width="1.1"/>
+      <path d="M -20 153 L 20 153 L 24 169 L 16 197 L 0 205 L -16 197 L -24 169 Z" fill="#131822" stroke="#EEF2F8" stroke-width="2.8" stroke-linejoin="miter"/>
+      <path d="M -13 160 L 13 160 L 16 170 L 10 190 L 0 195 L -10 190 L -16 170 Z" fill="#2A354A"/>
+      <path d="M 0 160 L 13 160 L 16 170 L 10 190 L 0 195 Z" fill="#1A2130"/>
+      <!-- Matte archival vermilion hanko stud inside recessed dark bezel (zero Web 2.0 candy gloss) -->
+      <circle cx="0" cy="178" r="8.6" fill="#090C12"/>
+      <circle cx="0" cy="178" r="7.2" fill="#D4362C"/>
+      <circle cx="0" cy="178" r="6.2" stroke="#B0241C" stroke-width="0.9" fill="none"/>
+    </g>
+
+  
+  </g>
+
+  <!-- Right editorial typography -->
+  <text x="296" y="54" fill="#B82923" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" letter-spacing="0.14em">BB PLUGIN · BUSHIDO PR REVIEWER</text>
+  <text x="296" y="108" fill="#111315" font-family="Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="44" font-weight="700" letter-spacing="-0.025em">PR Samurai</text>
+  <text x="296" y="142" fill="#544F49" font-family="Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13.8" font-weight="400">Evidence-backed inline PR reviews &amp; real verdicts — zero webhooks, fail-closed.</text>
+
+  <!-- Carved Geometric PR-Merge Y-Fork Hanko Seal (zero OS font dependencies) -->
+  <g>
+    <rect x="870" y="44" width="54" height="54" rx="6" fill="#B82923"/>
+    <rect x="874.5" y="48.5" width="45" height="45" rx="3" stroke="#FCFBF8" stroke-width="1.5" opacity="0.9"/>
+    <path d="M 897 84.5 L 897 71.5 M 897 71.5 C 897 65.2 886 64.8 886 58.2 M 897 71.5 C 897 65.2 908 64.8 908 58.2" stroke="#FCFBF8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="886" cy="57.5" r="3.4" fill="#FCFBF8"/>
+    <circle cx="908" cy="57.5" r="3.4" fill="#FCFBF8"/>
+    <path d="M 897 67.2 L 901.3 71.5 L 897 75.8 L 892.7 71.5 Z" fill="#FCFBF8"/>
+    <rect x="894" y="81.5" width="6" height="6" rx="1.2" fill="#FCFBF8"/>
+  </g>
+
+  <!-- Bottom technical footer & verdict pills (rx=6, symmetrical padding, right-aligned at x=924) -->
+  <text x="296" y="222" fill="#544F49" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" letter-spacing="0.09em">LOCAL-CHECKOUT  ·  READ-ONLY  ·  FAIL-CLOSED</text>
+
+  <g>
+    <rect x="700" y="204" width="82" height="28" rx="6" fill="#E7F2EC" stroke="#B7D9C8"/>
+    <circle cx="713" cy="218" r="3" fill="#1B6846"/>
+    <text x="723" y="221.5" fill="#1B6846" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="0.04em">APPROVE</text>
+
+    <rect x="792" y="204" width="132" height="28" rx="6" fill="#F8E8E8" stroke="#E0B6B6"/>
+    <circle cx="805" cy="218" r="3" fill="#A82020"/>
+    <text x="815" y="221.5" fill="#A82020" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="0.04em">REQUEST_CHANGES</text>
+  </g>
 </svg>

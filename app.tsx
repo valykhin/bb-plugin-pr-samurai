@@ -15,6 +15,81 @@ import type {
 
 const STATE_CHANNEL = "state-changed";
 
+const INPUT_CLS =
+  "w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground transition-colors focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50";
+const MONO_INPUT_CLS =
+  "w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs text-foreground transition-colors focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50";
+const PRIMARY_BTN_CLS =
+  "rounded-md bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50";
+const SECONDARY_BTN_CLS =
+  "rounded-md border border-border px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50";
+const SUMMARY_CLS =
+  "cursor-pointer select-none rounded-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
+
+function SamuraiKamonIcon({ className = "h-4 w-4 shrink-0" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      <path
+        d="M12 9.4C9.5 8.1 6.2 5.9 2.0 1.7C4.2 1.5 5.6 2.2 6.5 3.4C7.0 2.4 7.8 2.1 8.4 2.5C7.9 4.1 9.5 6.4 12 7.8C14.5 6.4 16.1 4.1 15.6 2.5C16.2 2.1 17.0 2.4 17.5 3.4C18.4 2.2 19.8 1.5 22.0 1.7C17.8 5.9 14.5 8.1 12 9.4Z"
+        fill="currentColor"
+      />
+      <path
+        d="M8.8 7.5A4.6 4.6 0 0 1 15.2 7.5C14.1 8.2 13.0 8.6 12 8.8C11.0 8.6 9.9 8.2 8.8 7.5Z"
+        fill="currentColor"
+      />
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M6.8 10.6C8.5 10.0 10.3 9.9 12 10.4C13.7 9.9 15.5 10.0 17.2 10.6L19.8 10.2L20.5 13.0L19.2 13.9L20.4 17.5C18.8 18.2 17.2 18.3 15.9 18.0L16.3 12.6C14.8 12.1 13.4 12.0 12 12.5C10.6 12.0 9.2 12.1 7.7 12.6L8.1 18.0C6.8 18.3 5.2 18.2 3.6 17.5L4.8 13.9L3.5 13.0L4.2 10.2L6.8 10.6ZM12 10.7L11.3 11.4L12 12.1L12.7 11.4L12 10.7Z"
+        fill="currentColor"
+      />
+      <path
+        d="M8.1 14.8L10.3 15.3L12 14.5L13.7 15.3L15.9 14.8L15.3 17.5L12 19.1L8.7 17.5Z"
+        fill="currentColor"
+      />
+      <path
+        d="M8.4 20.5Q12 21.7 15.6 20.5L16.0 22.1Q12 23.3 8.0 22.1Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+function SaveStatusIndicator({
+  isDirty,
+  saving,
+  savedMsg,
+  saveError,
+}: {
+  isDirty: boolean;
+  saving: boolean;
+  savedMsg: string | null;
+  saveError: string | null;
+}) {
+  return (
+    <span role="status" aria-live="polite" className="inline-flex items-center gap-2 text-xs">
+      {isDirty && !saving ? (
+        <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+          Unsaved changes
+        </span>
+      ) : null}
+      {savedMsg ? (
+        <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+          {savedMsg}
+        </span>
+      ) : null}
+      {saveError ? <span className="text-destructive">{saveError}</span> : null}
+    </span>
+  );
+}
+
 function usePanelState() {
   const rpc = useRpc<typeof rpcContract>();
   const [state, setState] = useState<SettingsPanelState | null>(null);
@@ -268,7 +343,7 @@ function GitHubConnectionSection() {
             onChange={(e) => setAppName(e.target.value)}
             placeholder="pr-samurai-yourname"
             maxLength={34}
-            className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground"
+            className={INPUT_CLS}
           />
         </label>
         <label className="space-y-1 text-xs text-muted-foreground">
@@ -279,7 +354,7 @@ function GitHubConnectionSection() {
             onChange={(e) => setOrg(e.target.value)}
             placeholder="Blank = personal"
             maxLength={64}
-            className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground"
+            className={INPUT_CLS}
           />
         </label>
       </div>
@@ -288,7 +363,7 @@ function GitHubConnectionSection() {
           type="button"
           onClick={() => void handleOneClickConnect()}
           disabled={connecting}
-          className="rounded-md bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
+          className={PRIMARY_BTN_CLS}
         >
           {connecting
             ? "Preparing…"
@@ -307,29 +382,38 @@ function GitHubConnectionSection() {
     <div className="space-y-4 rounded-lg border border-border bg-card p-4">
       {isReady ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs">
-          <span className="font-medium text-emerald-700 dark:text-emerald-300">
+          <span className="inline-flex items-center gap-2 font-medium text-emerald-700 dark:text-emerald-300">
+            <SamuraiKamonIcon className="h-4 w-4 shrink-0" />
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
             {state!.activeReviews > 0
               ? `Reviewing ${state!.activeReviews} PR${state!.activeReviews > 1 ? "s" : ""}…`
               : state!.pollingEnabled
                 ? `Ready · Polling every ${state!.settings.pollIntervalMinutes}m`
                 : "Connected · Polling off"}
           </span>
-          <span className="text-muted-foreground">
+          <span className="rounded border border-emerald-500/25 bg-background/60 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
             {state!.settings.reviewContextMode === "local-checkout" ? "Full checkout" : "Diff only"}
           </span>
         </div>
       ) : (
-        <div className="space-y-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
-          <div className="font-medium text-amber-800 dark:text-amber-200">
-            Required before polling starts:
+        <div className="space-y-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs">
+          <div className="inline-flex items-center gap-2 font-medium text-amber-800 dark:text-amber-200">
+            <SamuraiKamonIcon className="h-4 w-4 shrink-0" />
+            <span>Required before polling starts</span>
           </div>
-          <ul className="space-y-0.5 text-amber-900/90 dark:text-amber-200/90">
-            <li>{hasAuth ? "✓" : "○"} Connect GitHub</li>
-            <li>{hasRepos ? "✓" : "○"} Add repositories</li>
-            <li>{hasAuthors ? "✓" : "○"} Add allowed authors</li>
+          <ul className="space-y-0.5 pl-6 text-amber-900/90 dark:text-amber-200/90">
+            <li className={hasAuth ? "text-emerald-700 dark:text-emerald-300" : undefined}>
+              <span className="mr-1.5 font-mono">{hasAuth ? "✓" : "○"}</span>Connect GitHub
+            </li>
+            <li className={hasRepos ? "text-emerald-700 dark:text-emerald-300" : undefined}>
+              <span className="mr-1.5 font-mono">{hasRepos ? "✓" : "○"}</span>Add repositories
+            </li>
+            <li className={hasAuthors ? "text-emerald-700 dark:text-emerald-300" : undefined}>
+              <span className="mr-1.5 font-mono">{hasAuthors ? "✓" : "○"}</span>Add allowed authors
+            </li>
           </ul>
           {state!.pollingIssues.length > 0 && (
-            <ul className="list-disc space-y-0.5 pl-4 pt-1 text-[11px] text-amber-900/85 dark:text-amber-200/85">
+            <ul className="list-disc space-y-0.5 pl-10 pt-1 text-[11px] text-amber-900/85 dark:text-amber-200/85">
               {state!.pollingIssues.map((issue) => (
                 <li key={issue}>{issue}</li>
               ))}
@@ -411,7 +495,7 @@ function GitHubConnectionSection() {
                 ? "Connect a GitHub App first to verify authentication"
                 : undefined
             }
-            className="rounded-md border border-border px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+            className={SECONDARY_BTN_CLS}
           >
             {testing ? "Testing…" : "Test Connection"}
           </button>
@@ -425,7 +509,7 @@ function GitHubConnectionSection() {
             oneClickForm
           ) : (
             <details className="text-xs">
-              <summary className="cursor-pointer select-none font-medium text-muted-foreground hover:text-foreground">
+              <summary className={SUMMARY_CLS}>
                 Replace GitHub App or inspect key path
               </summary>
               <div className="mt-2.5 space-y-2.5">
@@ -440,7 +524,7 @@ function GitHubConnectionSection() {
           )}
 
           <details className="text-xs">
-            <summary className="cursor-pointer select-none font-medium text-muted-foreground hover:text-foreground">
+            <summary className={SUMMARY_CLS}>
               Manual GitHub App credentials &amp; disconnect
             </summary>
             <div className="mt-3 space-y-2.5 rounded-md border border-border/70 bg-surface-recessed p-3">
@@ -455,7 +539,7 @@ function GitHubConnectionSection() {
                     value={manualAppId}
                     onChange={(e) => setManualAppId(e.target.value)}
                     placeholder="123456"
-                    className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
+                    className={MONO_INPUT_CLS}
                   />
                 </label>
                 <label className="space-y-1 text-xs text-muted-foreground">
@@ -468,7 +552,7 @@ function GitHubConnectionSection() {
                     value={manualKeyPath}
                     onChange={(e) => setManualKeyPath(e.target.value)}
                     placeholder="~/.bb/secrets/pr-samurai.pem"
-                    className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
+                    className={MONO_INPUT_CLS}
                   />
                 </label>
               </div>
@@ -652,7 +736,7 @@ function WatchingAndPollingSection() {
               setSavedMsg(null);
             }}
             placeholder={"octocat\norg/repo\n-octocat/skip-repo"}
-            className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
+            className={MONO_INPUT_CLS}
           />
           <span className="block text-[11px]">
             <code>owner</code>, <code>owner/repo</code>, or <code>-owner/repo</code> (exclude).
@@ -672,7 +756,7 @@ function WatchingAndPollingSection() {
               setSavedMsg(null);
             }}
             placeholder="your-github-username"
-            className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
+            className={MONO_INPUT_CLS}
           />
           <span className="block text-[11px]">
             Only these GitHub users can trigger reviews.
@@ -731,7 +815,7 @@ function WatchingAndPollingSection() {
       </div>
 
       <details className="text-xs">
-        <summary className="cursor-pointer select-none font-medium text-muted-foreground hover:text-foreground">
+        <summary className={SUMMARY_CLS}>
           Trigger phrases (@pr-samurai, @bot)
         </summary>
         <div className="mt-2 space-y-1">
@@ -742,7 +826,7 @@ function WatchingAndPollingSection() {
               setTriggerPatterns(e.target.value);
               setSavedMsg(null);
             }}
-            className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs text-foreground"
+            className={MONO_INPUT_CLS}
           />
           <p className="text-[11px] text-muted-foreground">
             One per line: <code>@handle</code>, phrase, or <code>/regex/i</code>.
@@ -755,15 +839,16 @@ function WatchingAndPollingSection() {
           type="button"
           onClick={() => void handleSave()}
           disabled={saving || !isDirty}
-          className="rounded-md bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+          className={PRIMARY_BTN_CLS}
         >
           {saving ? "Saving…" : "Save Repository Settings"}
         </button>
-        {isDirty && !saving ? (
-          <span className="text-xs text-amber-600 dark:text-amber-400">Unsaved changes</span>
-        ) : null}
-        {savedMsg ? <span className="text-xs text-emerald-600 dark:text-emerald-400">{savedMsg}</span> : null}
-        {saveError ? <span className="text-xs text-destructive">{saveError}</span> : null}
+        <SaveStatusIndicator
+          isDirty={isDirty}
+          saving={saving}
+          savedMsg={savedMsg}
+          saveError={saveError}
+        />
       </div>
     </div>
   );
@@ -940,12 +1025,12 @@ function ReviewStyleSection() {
               setSavedMsg(null);
             }}
             placeholder="Describe how PR Samurai should speak and what tone to use…"
-            className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-foreground"
+            className={INPUT_CLS}
           />
         </label>
       ) : (
         <details className="text-xs" open={customPersonaPrompt.trim().length > 0}>
-          <summary className="cursor-pointer select-none font-medium text-muted-foreground hover:text-foreground">
+          <summary className={SUMMARY_CLS}>
             Additional style instructions (optional)
           </summary>
           <textarea
@@ -957,7 +1042,7 @@ function ReviewStyleSection() {
               setSavedMsg(null);
             }}
             placeholder="Optional extra instructions appended to the chosen voice…"
-            className="mt-2 w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-foreground"
+            className={`mt-2 ${INPUT_CLS}`}
           />
         </details>
       )}
@@ -967,15 +1052,16 @@ function ReviewStyleSection() {
           type="button"
           onClick={() => void handleSave()}
           disabled={saving || !isDirty}
-          className="rounded-md bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+          className={PRIMARY_BTN_CLS}
         >
           {saving ? "Saving…" : "Save Review Style"}
         </button>
-        {isDirty && !saving ? (
-          <span className="text-xs text-amber-600 dark:text-amber-400">Unsaved changes</span>
-        ) : null}
-        {savedMsg ? <span className="text-xs text-emerald-600 dark:text-emerald-400">{savedMsg}</span> : null}
-        {saveError ? <span className="text-xs text-destructive">{saveError}</span> : null}
+        <SaveStatusIndicator
+          isDirty={isDirty}
+          saving={saving}
+          savedMsg={savedMsg}
+          saveError={saveError}
+        />
       </div>
     </div>
   );
@@ -1295,7 +1381,7 @@ function EngineAndAdvancedSection() {
       ) : null}
 
       <details className="text-xs" open={castframePath.trim().length > 0}>
-        <summary className="cursor-pointer select-none font-medium text-muted-foreground hover:text-foreground">
+        <summary className={SUMMARY_CLS}>
           Castframe rules (optional)
         </summary>
         <div className="mt-2 space-y-1">
@@ -1307,7 +1393,7 @@ function EngineAndAdvancedSection() {
               setSavedMsg(null);
             }}
             placeholder="v0.58.0, owner/repo@ref, or local path"
-            className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground"
+            className={INPUT_CLS}
           />
           <p className="text-[11px] text-muted-foreground">
             Blank = built-in rules.
@@ -1321,17 +1407,16 @@ function EngineAndAdvancedSection() {
             type="button"
             onClick={() => void handleSave()}
             disabled={saving || !isDirty}
-            className="rounded-md bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+            className={PRIMARY_BTN_CLS}
           >
             {saving ? "Saving…" : "Save Engine & Advanced"}
           </button>
-          {isDirty && !saving ? (
-            <span className="text-xs text-amber-600 dark:text-amber-400">Unsaved changes</span>
-          ) : null}
-          {savedMsg ? (
-            <span className="text-xs text-emerald-600 dark:text-emerald-400">{savedMsg}</span>
-          ) : null}
-          {saveError ? <span className="text-xs text-destructive">{saveError}</span> : null}
+          <SaveStatusIndicator
+            isDirty={isDirty}
+            saving={saving}
+            savedMsg={savedMsg}
+            saveError={saveError}
+          />
         </div>
 
         {!isAtDefaults ? (
@@ -1339,7 +1424,7 @@ function EngineAndAdvancedSection() {
             type="button"
             onClick={() => void handleResetDefaults()}
             disabled={saving}
-            className="rounded-md border border-border px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+            className="rounded-md border border-border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50"
           >
             Reset to defaults
           </button>

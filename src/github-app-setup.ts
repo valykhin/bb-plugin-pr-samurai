@@ -614,24 +614,35 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+const KAMON_MARK_SVG = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 9.4C9.5 8.1 6.2 5.9 2.0 1.7C4.2 1.5 5.6 2.2 6.5 3.4C7.0 2.4 7.8 2.1 8.4 2.5C7.9 4.1 9.5 6.4 12 7.8C14.5 6.4 16.1 4.1 15.6 2.5C16.2 2.1 17.0 2.4 17.5 3.4C18.4 2.2 19.8 1.5 22.0 1.7C17.8 5.9 14.5 8.1 12 9.4Z" fill="currentColor"/><path d="M8.8 7.5A4.6 4.6 0 0 1 15.2 7.5C14.1 8.2 13.0 8.6 12 8.8C11.0 8.6 9.9 8.2 8.8 7.5Z" fill="currentColor"/><path fill-rule="evenodd" clip-rule="evenodd" d="M6.8 10.6C8.5 10.0 10.3 9.9 12 10.4C13.7 9.9 15.5 10.0 17.2 10.6L19.8 10.2L20.5 13.0L19.2 13.9L20.4 17.5C18.8 18.2 17.2 18.3 15.9 18.0L16.3 12.6C14.8 12.1 13.4 12.0 12 12.5C10.6 12.0 9.2 12.1 7.7 12.6L8.1 18.0C6.8 18.3 5.2 18.2 3.6 17.5L4.8 13.9L3.5 13.0L4.2 10.2L6.8 10.6ZM12 10.7L11.3 11.4L12 12.1L12.7 11.4L12 10.7Z" fill="currentColor"/><path d="M8.1 14.8L10.3 15.3L12 14.5L13.7 15.3L15.9 14.8L15.3 17.5L12 19.1L8.7 17.5Z" fill="currentColor"/><path d="M8.4 20.5Q12 21.7 15.6 20.5L16.0 22.1Q12 23.3 8.0 22.1Z" fill="currentColor"/></svg>`;
+
+function brandHeaderHtml(): string {
+  return `<div class="brand"><span class="kamon">${KAMON_MARK_SVG}</span><span class="eyebrow">PR SAMURAI · BB PLUGIN</span></div>`;
+}
+
 function baseStyles(): string {
   return `
-    :root { --bg:#F6F3EC; --card:#EDE8DD; --text:#111315; --muted:#544F49; --border:#6B655D; --accent:#B82923; --accent-h:#96201B; --on-accent:#FCFBF8; --ok:#1B6846; }
+    :root { --bg:#F6F3EC; --card:#EDE8DD; --text:#111315; --muted:#544F49; --border:#E3DDD0; --border-ctl:#6B655D; --accent:#B82923; --accent-h:#96201B; --on-accent:#FCFBF8; --ok:#1B6846; --danger:#A82020; --shadow:0 4px 12px -2px rgba(17,19,21,0.12); }
     @media (prefers-color-scheme: dark) {
-      :root { --bg:#111315; --card:#1A1D21; --text:#F6F3EC; --muted:#C7C1B7; --border:#9B948A; --accent:#E85D55; --accent-h:#F27B74; --on-accent:#111315; --ok:#52CC92; }
+      :root { --bg:#111315; --card:#1A1D21; --text:#F6F3EC; --muted:#C7C1B7; --border:#272C32; --border-ctl:#9B948A; --accent:#E85D55; --accent-h:#F27B74; --on-accent:#111315; --ok:#52CC92; --danger:#F26B6B; --shadow:0 4px 16px -2px rgba(0,0,0,0.45); }
     }
     * { box-sizing: border-box; }
-    body { margin:0; padding:32px 16px; background:var(--bg); color:var(--text); font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif; line-height:1.55; }
-    .card { max-width:560px; margin:0 auto; background:var(--card); border:1px solid var(--border); border-radius:14px; padding:28px; }
-    h1 { margin:0 0 8px; font-size:1.5rem; letter-spacing:-0.02em; }
-    p { margin:0 0 16px; color:var(--muted); font-size:0.95rem; }
-    ul { margin:0 0 22px; padding-left:20px; font-size:0.92rem; }
+    body { margin:0; padding:40px 16px; background:var(--bg); color:var(--text); font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif; line-height:1.55; -webkit-font-smoothing:antialiased; }
+    .card { max-width:560px; margin:0 auto; background:var(--card); border:1px solid var(--border); border-radius:14px; padding:28px; box-shadow:var(--shadow); }
+    .brand { display:flex; align-items:center; gap:10px; margin-bottom:18px; padding-bottom:14px; border-bottom:1px solid var(--border); }
+    .kamon { display:grid; place-items:center; width:36px; height:36px; border-radius:8px; background:var(--bg); border:1px solid var(--accent); color:var(--text); flex-shrink:0; }
+    .eyebrow { font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:0.74rem; font-weight:600; letter-spacing:0.12em; color:var(--accent); }
+    h1 { margin:0 0 8px; font-size:1.45rem; letter-spacing:-0.025em; line-height:1.2; }
+    p { margin:0 0 16px; color:var(--muted); font-size:0.94rem; }
+    ul { margin:0 0 22px; padding-left:20px; font-size:0.9rem; }
     li { margin-bottom:6px; }
-    code { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:0.86rem; padding:2px 6px; border-radius:4px; background:var(--bg); }
-    .btn { display:inline-block; padding:12px 20px; border:0; border-radius:8px; background:var(--accent); color:var(--on-accent); font-weight:600; font-size:0.98rem; text-decoration:none; cursor:pointer; }
+    code { font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:0.84rem; padding:2px 6px; border-radius:5px; background:var(--bg); border:1px solid var(--border); }
+    a { color:var(--accent); }
+    .btn { display:inline-block; padding:11px 18px; border:0; border-radius:8px; background:var(--accent); color:var(--on-accent); font-weight:600; font-size:0.94rem; text-decoration:none; cursor:pointer; }
     .btn:hover { background:var(--accent-h); }
     .ok { color:var(--ok); font-weight:600; }
-    .meta { margin-top:16px; font-size:0.82rem; color:var(--muted); }
+    .err { color:var(--danger); font-weight:600; }
+    .meta { margin-top:16px; margin-bottom:0; font-size:0.82rem; color:var(--muted); }
   `;
 }
 
@@ -655,7 +666,8 @@ export function renderStartPageHtml(options: {
 </head>
 <body>
   <main class="card">
-    <h1>PR Samurai — GitHub App Setup</h1>
+    ${brandHeaderHtml()}
+    <h1>GitHub App Setup</h1>
     <p>Create a personal GitHub App with pre-configured minimal permissions and no webhooks. GitHub will return the App ID and private key directly to your local bb instance.</p>
     <ul>
       <li><strong>App name:</strong> <code>${escapeHtml(options.appName)}</code> (${scopeLabel})</li>
@@ -684,6 +696,7 @@ export function renderSuccessPageHtml(result: SetupCompletedResult): string {
 </head>
 <body>
   <main class="card">
+    ${brandHeaderHtml()}
     <h1>GitHub App Connected</h1>
     <p class="ok">Saved private key locally and configured PR Samurai in bb.</p>
     <ul>
@@ -693,7 +706,7 @@ export function renderSuccessPageHtml(result: SetupCompletedResult): string {
     </ul>
     <p>Final step: install the App on the repositories you want PR Samurai to review.</p>
     <a class="btn" href="${escapeHtml(result.installUrl)}" rel="noopener noreferrer">Install App on GitHub →</a>
-    <p class="meta">Optional: upload <code>assets/avatar.png</code> in your App's <a href="${escapeHtml(result.htmlUrl)}" rel="noopener noreferrer">Display Information</a>. You can close this tab after installing.</p>
+    <p class="meta">Optional: upload <code>assets/avatar.png</code> in your App's <a href="${escapeHtml(result.htmlUrl)}" rel="noopener noreferrer">Display Information</a> (badge background <code>#090B10</code>). You can close this tab after installing.</p>
   </main>
 </body>
 </html>`;
@@ -710,7 +723,8 @@ export function renderErrorPageHtml(message: string): string {
 </head>
 <body>
   <main class="card">
-    <h1>GitHub App Setup Failed</h1>
+    ${brandHeaderHtml()}
+    <h1 class="err">GitHub App Setup Failed</h1>
     <p>${escapeHtml(message)}</p>
     <p class="meta">Run <code>bb pr-samurai setup-app</code> again to start a fresh setup session.</p>
   </main>
