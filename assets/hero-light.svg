@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 250" width="960" height="250" fill="none" role="img" aria-label="PR Samurai — Read-only GitHub PR reviewer for bb">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 168" width="960" height="168" fill="none" role="img" aria-label="PR Samurai — Read-only GitHub PR reviewer for bb">
   <defs>
     <radialGradient id="hl_stageGlow" cx="50%" cy="48%" r="60%">
       <stop offset="0%" stop-color="#E4DCD0" stop-opacity="0.95"/>
@@ -6,7 +6,7 @@
       <stop offset="100%" stop-color="#F6F3EC" stop-opacity="0"/>
     </radialGradient>
     <filter id="hl_softDrop" x="-12%" y="-12%" width="124%" height="124%">
-      <feDropShadow dx="0" dy="3" stdDeviation="4.5" flood-color="#111315" flood-opacity="0.18"/>
+      <feDropShadow dx="0" dy="2.5" stdDeviation="3.5" flood-color="#111315" flood-opacity="0.18"/>
     </filter>
 
     <!-- Surface textures: CNC brushed titanium, twisted kumihimo silk braid, matte sashiko hollow bell lining -->
@@ -255,25 +255,17 @@
     </g>
   
   </defs>
-
-  <!-- Canvas & hairline architectural grid -->
-  <rect x="0.5" y="0.5" width="959" height="249" rx="14" fill="#F6F3EC" stroke="#E3DDD0"/>
-
-  <!-- Seamless left emblem column (zero inner box, subtle ambient radial halo) -->
-  <rect x="1" y="1" width="262.5" height="248" rx="13" fill="url(#hl_stageGlow)"/>
-  <line x1="264" y1="0" x2="264" y2="250" stroke="#E3DDD0" stroke-width="1"/>
-  <line x1="264" y1="186" x2="960" y2="186" stroke="#E3DDD0" stroke-width="1"/>
-
-  <!-- 4 symmetrical corner registration crosshairs (16px inset from all 4 edges) -->
+  <rect x="0.5" y="0.5" width="959" height="167" rx="12" fill="#F6F3EC" stroke="#E3DDD0"/>
+  <rect x="1" y="1" width="202.5" height="166" rx="11" fill="url(#hl_stageGlow)"/>
+  <line x1="204" y1="0" x2="204" y2="168" stroke="#E3DDD0" stroke-width="1"/>
+  <line x1="204" y1="120" x2="960" y2="120" stroke="#E3DDD0" stroke-width="1"/>
   <g stroke="#C2B9AA" stroke-width="1">
-    <path d="M11 16H21M16 11V21"/>
-    <path d="M939 16H949M944 11V21"/>
-    <path d="M11 234H21M16 229V239"/>
-    <path d="M939 234H949M944 229V239"/>
+    <path d="M8 12H16M12 8V16"/>
+    <path d="M944 12H952M948 8V16"/>
+    <path d="M8 156H16M12 152V160"/>
+    <path d="M944 156H952M948 152V160"/>
   </g>
-
-  <!-- Emblem optically centered in left 264x250 column -->
-  <g filter="url(#hl_softDrop)" transform="translate(132, 126) scale(0.505) translate(0, -199)">
+  <g filter="url(#hl_softDrop)" transform="translate(102, 84) scale(0.395) translate(0, -199)">
 
 
     <!-- 1. Matte-Textured Hollow Concave Shikoro Bell Interior (Approved G1 smooth 3D gradient + soft neck penumbra!) -->
@@ -432,33 +424,25 @@
 
   
   </g>
-
-  <!-- Right editorial typography -->
-  <text x="296" y="54" fill="#B82923" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" letter-spacing="0.14em">BB PLUGIN · BUSHIDO PR REVIEWER</text>
-  <text x="296" y="108" fill="#111315" font-family="Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="44" font-weight="700" letter-spacing="-0.025em">PR Samurai</text>
-  <text x="296" y="142" fill="#544F49" font-family="Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13.8" font-weight="400">Evidence-backed inline PR reviews &amp; real verdicts — zero webhooks, fail-closed.</text>
-
-  <!-- Carved Geometric PR-Merge Y-Fork Hanko Seal (zero OS font dependencies) -->
+  <text x="234" y="31" fill="#B82923" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="0.14em">BB PLUGIN · BUSHIDO PR REVIEWER</text>
+  <text x="234" y="73" fill="#111315" font-family="Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="40" font-weight="700" letter-spacing="-0.025em">PR Samurai</text>
+  <text x="234" y="100" fill="#544F49" font-family="Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13.5" font-weight="400">Evidence-backed inline PR reviews &amp; real verdicts — zero webhooks, fail-closed.</text>
   <g>
-    <rect x="870" y="44" width="54" height="54" rx="6" fill="#B82923"/>
-    <rect x="874.5" y="48.5" width="45" height="45" rx="3" stroke="#FCFBF8" stroke-width="1.5" opacity="0.9"/>
-    <path d="M 897 84.5 L 897 71.5 M 897 71.5 C 897 65.2 886 64.8 886 58.2 M 897 71.5 C 897 65.2 908 64.8 908 58.2" stroke="#FCFBF8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx="886" cy="57.5" r="3.4" fill="#FCFBF8"/>
-    <circle cx="908" cy="57.5" r="3.4" fill="#FCFBF8"/>
-    <path d="M 897 67.2 L 901.3 71.5 L 897 75.8 L 892.7 71.5 Z" fill="#FCFBF8"/>
-    <rect x="894" y="81.5" width="6" height="6" rx="1.2" fill="#FCFBF8"/>
+    <rect x="882" y="22" width="46" height="46" rx="6" fill="#B82923"/>
+    <rect x="886" y="26" width="38" height="38" rx="3" stroke="#FCFBF8" stroke-width="1.4" opacity="0.9"/>
+    <path d="M 905 56.5 L 905 45.5 M 905 45.5 C 905 40.2 895.8 39.8 895.8 34.4 M 905 45.5 C 905 40.2 914.2 39.8 914.2 34.4" stroke="#FCFBF8" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="895.8" cy="33.8" r="2.9" fill="#FCFBF8"/>
+    <circle cx="914.2" cy="33.8" r="2.9" fill="#FCFBF8"/>
+    <path d="M 905 41.8 L 908.6 45.5 L 905 49.2 L 901.4 45.5 Z" fill="#FCFBF8"/>
+    <rect x="902.4" y="54" width="5.2" height="5.2" rx="1.1" fill="#FCFBF8"/>
   </g>
-
-  <!-- Bottom technical footer & verdict pills (rx=6, symmetrical padding, right-aligned at x=924) -->
-  <text x="296" y="222" fill="#544F49" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" letter-spacing="0.09em">LOCAL-CHECKOUT  ·  READ-ONLY  ·  FAIL-CLOSED</text>
-
+  <text x="234" y="147.5" fill="#544F49" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="0.09em">LOCAL-CHECKOUT  ·  READ-ONLY  ·  FAIL-CLOSED</text>
   <g>
-    <rect x="700" y="204" width="82" height="28" rx="6" fill="#E7F2EC" stroke="#B7D9C8"/>
-    <circle cx="713" cy="218" r="3" fill="#1B6846"/>
-    <text x="723" y="221.5" fill="#1B6846" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="0.04em">APPROVE</text>
-
-    <rect x="792" y="204" width="132" height="28" rx="6" fill="#F8E8E8" stroke="#E0B6B6"/>
-    <circle cx="805" cy="218" r="3" fill="#A82020"/>
-    <text x="815" y="221.5" fill="#A82020" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="0.04em">REQUEST_CHANGES</text>
+    <rect x="706" y="131" width="80" height="26" rx="6" fill="#E7F2EC" stroke="#B7D9C8"/>
+    <circle cx="718" cy="144" r="2.8" fill="#1B6846"/>
+    <text x="728" y="147.5" fill="#1B6846" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.2" font-weight="600" letter-spacing="0.04em">APPROVE</text>
+    <rect x="796" y="131" width="132" height="26" rx="6" fill="#F8E8E8" stroke="#E0B6B6"/>
+    <circle cx="808" cy="144" r="2.8" fill="#A82020"/>
+    <text x="818" y="147.5" fill="#A82020" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.2" font-weight="600" letter-spacing="0.04em">REQUEST_CHANGES</text>
   </g>
 </svg>
