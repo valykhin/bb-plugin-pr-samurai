@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { hostname } from "node:os";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 type ThreadSpawnArgs = Parameters<BbPluginApi["sdk"]["threads"]["spawn"]>[0];
 import { validateConfigForPolling, type ResolvedConfig } from "./config.ts";
@@ -172,6 +173,22 @@ export class ReviewRunner {
     }
   }
 
+  private async resolveLocalHostId(signal?: AbortSignal): Promise<string | null> {
+    try {
+      const hosts = await Promise.resolve().then(() =>
+        this.bb.sdk.hosts?.list?.({ signal }),
+      );
+      if (!Array.isArray(hosts) || hosts.length === 0) return null;
+      const localName = hostname().trim().toLowerCase();
+      const connected = hosts.filter((h) => h.status === "connected");
+      const pool = connected.length > 0 ? connected : hosts;
+      const exact = pool.find((h) => h.name.trim().toLowerCase() === localName);
+      return (exact ?? pool[0])?.id ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   private async resolveProjectId(config: ResolvedConfig, signal?: AbortSignal): Promise<string> {
     if (config.projectId) return config.projectId;
     const projects = await this.bb.sdk.projects.list({ includePersonal: true, signal });
@@ -259,29 +276,39 @@ export class ReviewRunner {
       let effectiveContextMode: ReviewContextMode = requestedContextMode;
       let checkoutFallbackReason: string | null = null;
 
+      let checkoutHostId: string | null = null;
       if (requestedContextMode === "local-checkout") {
-        try {
-          const cloneToken = github.getGitCloneToken
-            ? await github.getGitCloneToken(owner, repo, options.signal).catch(() => null)
-            : null;
-          checkout = await this.prepareCheckoutFn({
-            owner,
-            repo,
-            pullNumber,
-            headSha: pr.headSha,
-            baseSha: pr.baseSha,
-            baseRef: pr.baseRef,
-            lastReviewedSha,
-            runId,
-            token: cloneToken,
-            signal: options.signal,
-          });
-        } catch (err) {
+        checkoutHostId = await this.resolveLocalHostId(options.signal);
+        if (!checkoutHostId) {
           effectiveContextMode = "diff-only";
-          checkoutFallbackReason = err instanceof Error ? err.message : String(err);
+          checkoutFallbackReason = "No connected local BB host available for unmanaged worktree";
           this.bb.log.warn(
-            `Local checkout failed for ${fullRepo}#${pullNumber}, falling back to diff-only: ${checkoutFallbackReason}`,
+            `Local checkout skipped for ${fullRepo}#${pullNumber}, falling back to diff-only: ${checkoutFallbackReason}`,
           );
+        } else {
+          try {
+            const cloneToken = github.getGitCloneToken
+              ? await github.getGitCloneToken(owner, repo, options.signal).catch(() => null)
+              : null;
+            checkout = await this.prepareCheckoutFn({
+              owner,
+              repo,
+              pullNumber,
+              headSha: pr.headSha,
+              baseSha: pr.baseSha,
+              baseRef: pr.baseRef,
+              lastReviewedSha,
+              runId,
+              token: cloneToken,
+              signal: options.signal,
+            });
+          } catch (err) {
+            effectiveContextMode = "diff-only";
+            checkoutFallbackReason = err instanceof Error ? err.message : String(err);
+            this.bb.log.warn(
+              `Local checkout failed for ${fullRepo}#${pullNumber}, falling back to diff-only: ${checkoutFallbackReason}`,
+            );
+          }
         }
       }
 
@@ -333,15 +360,17 @@ export class ReviewRunner {
       });
 
       const projectId = await this.resolveProjectId(config, options.signal);
-      const environment: ThreadSpawnArgs["environment"] = checkout
-        ? {
-            type: "host",
-            workspace: {
-              type: "unmanaged",
-              path: checkout.worktreeDir,
-            },
-          }
-        : { type: "project-default" };
+      const environment: ThreadSpawnArgs["environment"] =
+        checkout && checkoutHostId
+          ? {
+              type: "host",
+              hostId: checkoutHostId,
+              workspace: {
+                type: "unmanaged",
+                path: checkout.worktreeDir,
+              },
+            }
+          : { type: "project-default" };
       const spawnArgs: ThreadSpawnArgs = {
         projectId,
         environment,

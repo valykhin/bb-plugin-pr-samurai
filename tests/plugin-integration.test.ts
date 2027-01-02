@@ -191,6 +191,9 @@ describe("bb plugin integration", () => {
     const { bb, harness } = createFakePluginHost({
       pluginId: "pr-samurai",
       sdk: {
+        hosts: {
+          list: async () => [{ id: "host_local", name: "local", status: "connected" } as never],
+        },
         projects: {
           list: async () => [
             { id: "proj_repo", name: "Repo", kind: "standard" } as never,
@@ -318,6 +321,7 @@ describe("bb plugin integration", () => {
     expect(spawnArg.reasoningLevel).toBe("high");
     expect(spawnArg.environment).toEqual({
       type: "host",
+      hostId: "host_local",
       workspace: { type: "unmanaged", path: checkoutPaths[0] },
     });
     expect(checkoutCleanupCalls).toEqual([checkoutPaths[0]]);
@@ -549,6 +553,9 @@ describe("bb plugin integration", () => {
     const { bb, harness } = createFakePluginHost({
       pluginId: "pr-samurai",
       sdk: {
+        hosts: {
+          list: async () => [{ id: "host_local", name: "local", status: "connected" } as never],
+        },
         projects: {
           list: async () => [{ id: "proj_1", name: "Default" } as never],
         },
