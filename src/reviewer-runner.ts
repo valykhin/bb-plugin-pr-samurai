@@ -10,6 +10,7 @@ import { loadReviewRulesAsync } from "./rules-loader.ts";
 import type { ReviewStateStore } from "./state-store.ts";
 import { canSkipUnchangedPr, collectPendingTrigger, resolveReviewLanguage } from "./trigger.ts";
 import type {
+  GitHubReactionTarget,
   GitHubReviewEvent,
   PollSummary,
   PullRequestContext,
@@ -784,6 +785,18 @@ export class ReviewRunner {
           continue;
         }
 
+        // Immediately acknowledge the triggering comment (or PR on reviewOnOpen) with 👀
+        // so the author knows PR Samurai picked it up while the isolated review runs.
+        await this.acknowledgeTriggerWithEyes(
+          github,
+          repo.owner,
+          repo.repo,
+          prSummary.number,
+          pending.commentIds,
+          pending.kind,
+          signal,
+        );
+
         reviewsTriggered += 1;
         const task = this.reviewPullRequest({
           owner: repo.owner,
@@ -832,5 +845,46 @@ export class ReviewRunner {
       await this.store.recordPollSummary(summary);
     }
     return summary;
+  }
+
+  private async acknowledgeTriggerWithEyes(
+    github: GitHubClient,
+    owner: string,
+    repo: string,
+    pullNumber: number,
+    commentIds: readonly string[],
+    triggerKind: "comments" | "pr-open",
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (!github.addReaction) return;
+    const targets: GitHubReactionTarget[] = [];
+    for (const rawId of commentIds) {
+      const m = /^(issue|review):(\d+)$/.exec(rawId);
+      if (!m) continue;
+      const numericId = Number.parseInt(m[2]!, 10);
+      if (!Number.isSafeInteger(numericId) || numericId <= 0) continue;
+      targets.push({
+        kind: m[1] === "issue" ? "issue-comment" : "review-comment",
+        id: numericId,
+      });
+    }
+    if (targets.length === 0 && triggerKind === "pr-open") {
+      targets.push({ kind: "issue", id: pullNumber });
+    }
+    if (targets.length === 0) return;
+
+    await Promise.allSettled(
+      targets.map(async (target) => {
+        try {
+          await github.addReaction!(owner, repo, target, "eyes", signal);
+        } catch (err) {
+          this.bb.log.warn(
+            `Best-effort 👀 reaction failed on ${owner}/${repo}#${pullNumber} (${target.kind}:${target.id}): ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+          );
+        }
+      }),
+    );
   }
 }

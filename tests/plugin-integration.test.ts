@@ -27,6 +27,7 @@ const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 interface MockClientCounters {
   getCommentsCalls: number;
   getContextCalls: number;
+  reactions: Array<{ kind: string; id: number; content: string }>;
 }
 
 function makeMockGitHubClient(
@@ -37,7 +38,7 @@ function makeMockGitHubClient(
   const mode = options?.mode ?? "github-app";
   const botSlug = options?.botSlug ?? "pr-samurai";
   const updatedAt = options?.updatedAt ?? "2026-01-01T12:00:00Z";
-  const counters = options?.counters ?? { getCommentsCalls: 0, getContextCalls: 0 };
+  const counters = options?.counters ?? { getCommentsCalls: 0, getContextCalls: 0, reactions: [] };
 
   return {
     mode,
@@ -106,6 +107,9 @@ function makeMockGitHubClient(
         inlineMovedToBody: 0,
       };
     },
+    async addReaction(_owner, _repo, target, content): Promise<void> {
+      counters.reactions.push({ kind: target.kind, id: target.id, content });
+    },
   };
 }
 
@@ -164,7 +168,7 @@ describe("bb plugin integration", () => {
     };
 
     const submitted: SubmitReviewPayload[] = [];
-    const counters: MockClientCounters = { getCommentsCalls: 0, getContextCalls: 0 };
+    const counters: MockClientCounters = { getCommentsCalls: 0, getContextCalls: 0, reactions: [] };
     const mockClient = makeMockGitHubClient(pr, submitted, { counters });
 
     const reviewerJson = JSON.stringify({
@@ -282,6 +286,8 @@ describe("bb plugin integration", () => {
     expect(pollRes.exitCode).toBe(0);
     expect(JSON.parse(pollRes.stdout).reviewsTriggered).toBe(1);
     expect(counters.getContextCalls).toBe(1);
+    // Verify immediate 👀 acknowledgement reaction was placed on the triggering comment
+    expect(counters.reactions).toEqual([{ kind: "issue-comment", id: 501, content: "eyes" }]);
 
     // Verify spawn parameters (hidden, parentNotifications: off, prefers personal project, provider/model/reasoningLevel)
     const spawnCalls = harness.inspection.sdk.callsTo("threads.spawn");

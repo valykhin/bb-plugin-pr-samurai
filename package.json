@@ -14,7 +14,9 @@
     "description": "Conversational, read-only GitHub PR reviewer guided by the Bushido code — inline diff comments, GitHub App verdicts, and configurable persona presets.",
     "server": "./server.ts",
     "app": "./app.tsx",
-    "skills": ["skills"],
+    "skills": [
+      "skills"
+    ],
     "branding": {
       "icon": "./assets/icon.svg"
     }
@@ -23,7 +25,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@get-bb/plugin-sdk": "0.6.255",
+    "@get-bb/plugin-sdk": "0.6.343",
     "@types/node": "^22.0.0",
     "@types/react": "^19.3.4",
     "cron-parser": "^5.5.0",

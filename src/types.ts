@@ -6,6 +6,20 @@ export type ReviewVerdict = "can_merge" | "needs_changes" | "blocked" | "comment
 export type GitHubReviewEvent = "APPROVE" | "REQUEST_CHANGES" | "COMMENT";
 export type DiffSide = "LEFT" | "RIGHT";
 export type FindingSeverity = "blocking" | "limited" | "cosmetic" | "question";
+export type GitHubReactionContent =
+  | "+1"
+  | "-1"
+  | "laugh"
+  | "confused"
+  | "heart"
+  | "hooray"
+  | "rocket"
+  | "eyes";
+
+export interface GitHubReactionTarget {
+  kind: "issue-comment" | "review-comment" | "issue";
+  id: number;
+}
 
 export interface RepoRef {
   owner: string;

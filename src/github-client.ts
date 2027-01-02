@@ -13,6 +13,8 @@ import type {
   AuthMode,
   AuthTestResult,
   GitHubInlineComment,
+  GitHubReactionContent,
+  GitHubReactionTarget,
   GitHubReviewEvent,
   PullRequestComment,
   PullRequestCommentsSnapshot,
@@ -99,6 +101,26 @@ export interface GitHubClient {
     payload: SubmitReviewPayload,
     signal?: AbortSignal,
   ): Promise<SubmitReviewResult>;
+  /** Best-effort reaction (e.g. `eyes`) to acknowledge that a trigger comment or PR was picked up. */
+  addReaction?(
+    owner: string,
+    repo: string,
+    target: GitHubReactionTarget,
+    content: GitHubReactionContent,
+    signal?: AbortSignal,
+  ): Promise<void>;
+}
+
+function buildReactionPath(owner: string, repo: string, target: GitHubReactionTarget): string {
+  const base = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  switch (target.kind) {
+    case "issue-comment":
+      return `${base}/issues/comments/${target.id}/reactions`;
+    case "review-comment":
+      return `${base}/pulls/comments/${target.id}/reactions`;
+    case "issue":
+      return `${base}/issues/${target.id}/reactions`;
+  }
 }
 
 /** Filter repositories by owners, optional includeRepos allowlist, and optional ignoreRepos denylist. */
@@ -528,6 +550,22 @@ export class GitHubAppClient implements GitHubClient {
       payload.event,
     );
   }
+
+  async addReaction(
+    owner: string,
+    repo: string,
+    target: GitHubReactionTarget,
+    content: GitHubReactionContent,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const token = await this.tokenForRepo(owner, repo, signal);
+    const path = `/${buildReactionPath(owner, repo, target)}`;
+    await this.requestWithToken(token, path, {
+      method: "POST",
+      body: JSON.stringify({ content }),
+      signal,
+    });
+  }
 }
 
 export interface GhExecFn {
@@ -897,6 +935,17 @@ export class GhCliClient implements GitHubClient {
       payload,
       "COMMENT",
     );
+  }
+
+  async addReaction(
+    owner: string,
+    repo: string,
+    target: GitHubReactionTarget,
+    content: GitHubReactionContent,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const endpoint = buildReactionPath(owner, repo, target);
+    await this.apiJson(endpoint, { method: "POST", body: { content }, signal });
   }
 }
 
