@@ -191,6 +191,7 @@ export function createAppJwt(
 }
 
 export class GitHubAppTokenManager {
+  private readonly creds: GitHubAppCredentials;
   private readonly apiBaseUrl: string;
   private readonly fetchImpl: FetchLike;
   private readonly requestTimeoutMs: number;
@@ -200,9 +201,10 @@ export class GitHubAppTokenManager {
   private cachedAppSlug: string | null = null;
 
   constructor(
-    private readonly creds: GitHubAppCredentials,
+    creds: GitHubAppCredentials,
     options?: { apiBaseUrl?: string; fetchImpl?: FetchLike; requestTimeoutMs?: number },
   ) {
+    this.creds = creds;
     this.apiBaseUrl = (options?.apiBaseUrl ?? "https://api.github.com").replace(/\/+$/, "");
     this.fetchImpl = options?.fetchImpl ?? fetch;
     this.requestTimeoutMs = options?.requestTimeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;

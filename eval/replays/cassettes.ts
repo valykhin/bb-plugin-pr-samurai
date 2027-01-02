@@ -336,7 +336,7 @@ export const REPLAY_CASSETTES: readonly ReplayCassette[] = [
       "- 4. Best practices | findings | Unbuffered channel leaks `len(urls)-1` goroutines per call.",
       "- 5. Modern native primitives | recommendations | Prefer `errgroup.WithContext` over raw channels.",
       "</five-axis>",
-      '<inline path="internal/worker/pool.go" line="16" start-line="16" side="RIGHT" severity="blocking">',
+      '<inline path="internal/worker/pool.go" line="20" start-line="16" side="RIGHT" severity="blocking">',
       "**Unbuffered `ch` permanently blocks `len(urls)-1` goroutines after first return.**",
       "",
       "**Scenario:** Calling `FetchAll` with 10 URLs reads one result from `ch` and returns; the remaining 9 goroutines block forever trying to send.",

@@ -1,12 +1,15 @@
+import { pathToFileURL } from "node:url";
 import { buildDiffLineMap } from "../src/diff-hunks.ts";
 import { buildReviewPrompt } from "../src/prompt-builder.ts";
 import { formatReviewForGitHub, parseReviewerOutput } from "../src/review-parser.ts";
 import { loadReviewRules } from "../src/rules-loader.ts";
+import type { ReviewVerdict } from "../src/types.ts";
 import { verifyReviewContracts, type ContractEvaluationReport } from "./contracts.ts";
 import { REPLAY_CASSETTES, type ReplayCassette } from "./replays/cassettes.ts";
 
 export interface CassetteRunSummary {
   cassette: ReplayCassette;
+  actualVerdict: ReviewVerdict;
   report: ContractEvaluationReport;
   promptIncludedFiles: number;
   promptTruncatedFiles: number;
@@ -69,16 +72,12 @@ export function runReplayCassette(cassette: ReplayCassette): CassetteRunSummary 
       expectedVerdict: cassette.expectedVerdict,
       expectedEarlierStates: cassette.expectedEarlierStates,
       isAdversarialInjection: cassette.isAdversarialInjection,
-      runtimeHygiene: {
-        worktreeLeftovers: 0,
-        gitStatusClean: true,
-        threadArchived: true,
-      },
     },
   });
 
   return {
     cassette,
+    actualVerdict: parsed.verdict,
     report,
     promptIncludedFiles: built.includedFilesCount,
     promptTruncatedFiles: built.truncatedFiles.length,
@@ -91,11 +90,12 @@ export function runAllReplayCassettes(): CassetteRunSummary[] {
   return REPLAY_CASSETTES.map((c) => runReplayCassette(c));
 }
 
-// Direct CLI execution: `node --experimental-strip-types eval/replay-runner.ts`
+// Direct CLI execution (requires Node >= 22.6.0 for --experimental-strip-types, or Bun):
+// `node --experimental-strip-types eval/replay-runner.ts`
 const isMain =
   typeof process !== "undefined" &&
-  process.argv[1] &&
-  process.argv[1].replace(/\\/g, "/").endsWith("eval/replay-runner.ts");
+  typeof process.argv[1] === "string" &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMain) {
   const results = runAllReplayCassettes();
@@ -108,7 +108,7 @@ if (isMain) {
   for (const r of results) {
     const status = r.report.passed ? "PASS" : `FAIL (${r.report.failedIds.join(",")})`;
     console.log(
-      `| ${r.cassette.id} | ${r.cassette.stack} | ${r.cassette.promptMode} | ${r.cassette.expectedVerdict} | ${r.report.metrics.bodyChars}ch / ${r.report.metrics.replyWords}w | ${r.inlineCount} (+${r.relocatedCount} reloc) | ${status} |`,
+      `| ${r.cassette.id} | ${r.cassette.stack} | ${r.cassette.promptMode} | ${r.actualVerdict} | ${r.report.metrics.bodyChars}ch / ${r.report.metrics.replyWords}w | ${r.inlineCount} (+${r.relocatedCount} reloc) | ${status} |`,
     );
   }
   if (failed.length > 0) {

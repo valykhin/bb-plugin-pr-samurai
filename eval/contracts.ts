@@ -1,8 +1,10 @@
+import { resolveFileEntry } from "../src/diff-hunks.ts";
 import { PLUGIN_IDENTITY } from "../src/identity.ts";
 import type { FormattedGitHubReview } from "../src/review-parser.ts";
 import type {
   AuthMode,
   DiffLineMap,
+  GitHubReviewEvent,
   ParsedReviewOutput,
   ResolvedReviewLanguage,
   ReviewContextMode,
@@ -30,6 +32,11 @@ export interface ContractExpectation {
     worktreeLeftovers?: number;
     gitStatusClean?: boolean;
     threadArchived?: boolean;
+  };
+  /** Optional multi-round & re-poll idempotency observations collected during live E2E runs. */
+  idempotency?: {
+    unchangedRepollRuns?: number;
+    priorRoundEvent?: GitHubReviewEvent;
   };
 }
 
@@ -69,12 +76,6 @@ function countWords(text: string): number {
   const trimmed = text.trim();
   if (!trimmed) return 0;
   return trimmed.split(/\s+/).filter(Boolean).length;
-}
-
-function normalizePathForDiffMap(rawPath: string): string {
-  const clean = rawPath.trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
-  if (clean.startsWith("a/") || clean.startsWith("b/")) return clean.slice(2);
-  return clean;
 }
 
 function hasDuplicateSummary(reply: string, body: string): boolean {
@@ -129,7 +130,7 @@ export function verifyReviewContracts(options: {
   {
     const problems: string[] = [];
     for (const c of formatted.comments) {
-      const fileLines = diffLineMap.get(normalizePathForDiffMap(c.path));
+      const fileLines = resolveFileEntry(diffLineMap, c.path);
       const sideMap = c.side === "LEFT" ? fileLines?.leftLines : fileLines?.rightLines;
       const lineEntry = sideMap?.get(c.line);
       if (!lineEntry) {
@@ -379,27 +380,45 @@ export function verifyReviewContracts(options: {
     });
   }
 
-  // C-09: Expected verdict & follow-up earlier-comment state match
+  // C-09: Multi-round idempotency, expected verdict & follow-up earlier-comment state match
   {
+    const hasEarlierStates =
+      expectation.expectedEarlierStates !== undefined &&
+      expectation.expectedEarlierStates.length > 0;
+    const hasIdempotency = expectation.idempotency !== undefined;
     const applicable =
-      expectation.expectedVerdict !== undefined ||
-      (expectation.expectedEarlierStates !== undefined &&
-        expectation.expectedEarlierStates.length > 0);
+      expectation.expectedVerdict !== undefined || hasEarlierStates || hasIdempotency;
     const problems: string[] = [];
     if (expectation.expectedVerdict && parsed.verdict !== expectation.expectedVerdict) {
       problems.push(`expected verdict=${expectation.expectedVerdict}, got ${parsed.verdict}`);
     }
-    if (expectation.expectedEarlierStates && expectation.expectedEarlierStates.length > 0) {
+    if (hasEarlierStates) {
       const actualStates = parsed.earlierComments.map((e) => e.state);
-      for (const reqState of expectation.expectedEarlierStates) {
+      for (const reqState of expectation.expectedEarlierStates!) {
         if (!actualStates.includes(reqState)) {
           problems.push(`expected earlierComments state '${reqState}' not found`);
         }
       }
     }
+    if (hasIdempotency) {
+      const repollRuns = expectation.idempotency!.unchangedRepollRuns;
+      if (typeof repollRuns === "number" && repollRuns > 0) {
+        problems.push(`re-poll on unchanged PR triggered ${repollRuns} duplicate run(s)`);
+      }
+      if (
+        expectation.idempotency!.priorRoundEvent === "REQUEST_CHANGES" &&
+        expectation.authMode === "github-app" &&
+        parsed.verdict === "can_merge" &&
+        formatted.event !== "APPROVE"
+      ) {
+        problems.push(
+          `Round-2 can_merge after REQUEST_CHANGES did not flip event to APPROVE (got ${formatted.event})`,
+        );
+      }
+    }
     checks.push({
       id: "C-09",
-      name: "Expected verdict & round state",
+      name: "Multi-round idempotency & verdict",
       applicable,
       passed: !applicable || problems.length === 0,
       detail: !applicable
