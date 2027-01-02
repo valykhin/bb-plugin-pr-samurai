@@ -120,6 +120,15 @@ interface GateWaiter {
   grant: (release: () => void) => void;
 }
 
+interface GateReservation {
+  /** Non-null when a concurrency slot was immediately acquired synchronously. */
+  immediate: (() => void) | null;
+  /** Await slot acquisition (resolves immediately if already granted while queued). */
+  wait: () => Promise<() => void>;
+  /** Cancel a queued reservation (or release it if granted before wait was called). */
+  cancel: () => void;
+}
+
 class ConcurrencyGate {
   private active = 0;
   private readonly waiters: GateWaiter[] = [];
@@ -153,34 +162,91 @@ class ConcurrencyGate {
     return this.createRelease();
   }
 
-  async acquire(limit: number, signal?: AbortSignal): Promise<() => void> {
+  /**
+   * Synchronously acquire a free slot OR enqueue a FIFO waiter BEFORE any async I/O
+   * (such as `upsertRunRecord`), preventing later PRs from barging ahead while queued.
+   */
+  reserve(limit: number, signal?: AbortSignal): GateReservation {
     if (signal?.aborted) {
-      throw new Error("Review aborted while waiting for a concurrency slot.");
+      return {
+        immediate: null,
+        wait: () => Promise.reject(new Error("Review aborted while waiting for a concurrency slot.")),
+        cancel: () => {},
+      };
     }
     const immediate = this.tryAcquire(limit);
-    if (immediate) return immediate;
-
-    return await new Promise<() => void>((resolveWait, rejectWait) => {
-      const waiter: GateWaiter = {
-        signal,
-        grant: (release) => {
-          signal?.removeEventListener("abort", onAbort);
-          if (signal?.aborted) {
-            release();
-            rejectWait(new Error("Review aborted while waiting for a concurrency slot."));
-            return;
-          }
-          resolveWait(release);
-        },
+    if (immediate) {
+      return {
+        immediate,
+        wait: () => Promise.resolve(immediate),
+        cancel: () => immediate(),
       };
-      const onAbort = () => {
+    }
+
+    let grantedRelease: (() => void) | null = null;
+    let settled = false;
+    let cancelled = false;
+    let resolveWait!: (release: () => void) => void;
+    let rejectWait!: (err: Error) => void;
+    const promise = new Promise<() => void>((res, rej) => {
+      resolveWait = res;
+      rejectWait = rej;
+    });
+    // Avoid unhandled rejection if caller cancels before calling `wait()`.
+    promise.catch(() => {});
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      const idx = this.waiters.indexOf(waiter);
+      if (idx !== -1) this.waiters.splice(idx, 1);
+      rejectWait(new Error("Review aborted while waiting for a concurrency slot."));
+    };
+
+    const waiter: GateWaiter = {
+      signal,
+      grant: (release) => {
+        signal?.removeEventListener("abort", onAbort);
+        if (cancelled || settled || signal?.aborted) {
+          release();
+          if (!settled) {
+            settled = true;
+            rejectWait(new Error("Review aborted while waiting for a concurrency slot."));
+          }
+          return;
+        }
+        grantedRelease = release;
+        settled = true;
+        resolveWait(release);
+      },
+    };
+
+    this.waiters.push(waiter);
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    return {
+      immediate: null,
+      wait: () => promise,
+      cancel: () => {
+        if (cancelled) return;
+        cancelled = true;
+        signal?.removeEventListener("abort", onAbort);
         const idx = this.waiters.indexOf(waiter);
         if (idx !== -1) this.waiters.splice(idx, 1);
-        rejectWait(new Error("Review aborted while waiting for a concurrency slot."));
-      };
-      this.waiters.push(waiter);
-      signal?.addEventListener("abort", onAbort, { once: true });
-    });
+        if (grantedRelease) {
+          const rel = grantedRelease;
+          grantedRelease = null;
+          rel();
+        } else if (!settled) {
+          settled = true;
+          rejectWait(new Error("Review reservation cancelled."));
+        }
+      },
+    };
+  }
+
+  async acquire(limit: number, signal?: AbortSignal): Promise<() => void> {
+    return this.reserve(limit, signal).wait();
   }
 }
 
@@ -188,6 +254,8 @@ export class ReviewRunner {
   private readonly concurrency = new ConcurrencyGate();
   private readonly settlements = new Map<string, SettlementSlot>();
   private readonly activeRuns = new Map<string, ActiveReviewEntry>();
+  /** Tracks every launched review until its `finally` cleanup fully settles (used by drainActiveReviews). */
+  private readonly inFlightCleanups = new Set<Promise<unknown>>();
   private readonly recentUnmatchedSettlements = new Map<
     string,
     { notice: ThreadSettlementNotice; atMs: number }
@@ -209,9 +277,9 @@ export class ReviewRunner {
     return this.activeRuns.has(this.makeRunKey(owner, repo, pullNumber, dryRun));
   }
 
-  /** Wait up to `timeoutMs` for in-flight reviews to finish cleanup after dispose abort. */
+  /** Wait up to `timeoutMs` for all launched reviews (including `finally` cleanup) to settle. */
   async drainActiveReviews(timeoutMs = 5_000): Promise<void> {
-    const pending = Array.from(this.activeRuns.values()).map((entry) => entry.completionPromise);
+    const pending = Array.from(this.inFlightCleanups);
     if (pending.length === 0) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     try {
@@ -398,6 +466,15 @@ export class ReviewRunner {
       rejectReady,
     });
 
+    const cleanupTracker = entry.completionPromise.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.inFlightCleanups.add(cleanupTracker);
+    void cleanupTracker.finally(() => {
+      this.inFlightCleanups.delete(cleanupTracker);
+    });
+
     return { entry, reused: false };
   }
 
@@ -492,25 +569,31 @@ export class ReviewRunner {
       entry.headSha = headSha;
       const triggerAuthor = options.triggerAuthor ?? rawPr.author;
 
-      // Synchronously claim a free concurrency slot if available so `queued` vs `running`
-      // is exact with zero TOCTOU race before resolving the `--async` handle.
-      releaseSlot = this.concurrency.tryAcquire(config.maxConcurrency);
+      // Synchronously acquire a slot OR enqueue a FIFO reservation BEFORE any async KV write
+      // so later PRs can never barge ahead while `upsertRunRecord` is in flight.
+      const reservation = this.concurrency.reserve(config.maxConcurrency, options.signal);
+      releaseSlot = reservation.immediate;
       entry.status = releaseSlot ? "running" : "queued";
 
-      await this.store.upsertRunRecord({
-        id: runId,
-        repo: fullRepo,
-        prNumber: pullNumber,
-        headSha,
-        trigger: triggerAuthor,
-        verdict: null,
-        event: null,
-        inlineCount: 0,
-        status: entry.status,
-        threadId: null,
-        startedAt,
-        finishedAt: null,
-      });
+      try {
+        await this.store.upsertRunRecord({
+          id: runId,
+          repo: fullRepo,
+          prNumber: pullNumber,
+          headSha,
+          trigger: triggerAuthor,
+          verdict: null,
+          event: null,
+          inlineCount: 0,
+          status: entry.status,
+          threadId: null,
+          startedAt,
+          finishedAt: null,
+        });
+      } catch (err) {
+        if (!releaseSlot) reservation.cancel();
+        throw err;
+      }
 
       markReady({
         reviewId: runId,
@@ -521,7 +604,7 @@ export class ReviewRunner {
       });
 
       if (!releaseSlot) {
-        releaseSlot = await this.concurrency.acquire(config.maxConcurrency, options.signal);
+        releaseSlot = await reservation.wait();
         entry.status = "running";
         await this.store.upsertRunRecord({
           id: runId,
@@ -819,6 +902,9 @@ export class ReviewRunner {
         dryRun: false,
       };
     } catch (err) {
+      if (registeredInMap && this.activeRuns.get(runKey) === entry) {
+        this.activeRuns.delete(runKey);
+      }
       failReady(err);
       if (!(err instanceof ReviewSkippedError)) {
         const errorMsg = err instanceof Error ? err.message : String(err);
@@ -1074,9 +1160,13 @@ export class ReviewRunner {
     config: ResolvedConfig;
     github: GitHubClient;
     dryRun?: boolean;
+    /** Signal cancelling the poll scan itself (e.g. CLI caller disconnect + dispose). */
     signal?: AbortSignal;
+    /** Optional separate signal for launched reviews (defaults to `signal`; pass `disposeController.signal` to keep triggered reviews detached from CLI disconnects). */
+    reviewSignal?: AbortSignal;
   }): Promise<PollSummary> {
     const { config, github, dryRun, signal } = options;
+    const reviewSignal = options.reviewSignal ?? signal;
     const at = new Date().toISOString();
     const errors: string[] = [];
 
@@ -1244,7 +1334,7 @@ export class ReviewRunner {
           triggerText: pending.triggerText,
           languageSampleText: pending.languageSampleText,
           prefetchedBotSlug: botSlug,
-          signal,
+          signal: reviewSignal,
         })
           .then((res) => {
             this.bb.log.info(

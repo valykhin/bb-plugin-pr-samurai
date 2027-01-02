@@ -1295,4 +1295,361 @@ describe("bb plugin integration", () => {
     expect(harness.inspection.sdk.callsTo("threads.stop")).toHaveLength(2);
     await reloaded.harness.lifecycle.dispose();
   });
+
+  it("cancels --dry-run on caller abort, keeps poll-triggered shared reviews alive on poll disconnect, prevents FIFO barging during KV writes, and drains in-progress finally cleanup on reload", async () => {
+    const makePr = (num: number, shaChar: string): PullRequestContext => ({
+      owner: "acme",
+      repo: "app",
+      number: num,
+      title: `PR #${num}`,
+      body: "",
+      author: "alice",
+      state: "open",
+      draft: false,
+      isPrivate: true,
+      headSha: shaChar.repeat(40),
+      baseSha: "0".repeat(40),
+      baseRef: "main",
+      headRef: `feat/p${num}`,
+      htmlUrl: `https://github.com/acme/app/pull/${num}`,
+      files: [],
+      issueComments: [
+        {
+          id: `issue:${700 + num}`,
+          numericId: 700 + num,
+          kind: "issue",
+          author: "alice",
+          authorType: "User",
+          body: "@pr-samurai please check",
+          createdAt: "2026-01-01T11:00:00Z",
+          updatedAt: "2026-01-01T11:00:00Z",
+        },
+      ],
+      reviewComments: [],
+      reviews: [],
+      repoGuidance: [],
+    });
+
+    // 1. Aborting a --dry-run CLI call cancels the worker thread (does not burn tokens detached)
+    {
+      const pr = makePr(20, "2");
+      let workerAborted = false;
+      let waitEntered!: () => void;
+      const waitEnteredP = new Promise<void>((r) => {
+        waitEntered = r;
+      });
+      const { bb, harness } = createFakePluginHost({
+        pluginId: "pr-samurai",
+        sdk: {
+          projects: { list: async () => [{ id: "proj_p", name: "Personal", kind: "personal" } as never] },
+          threads: {
+            spawn: async () => makeThreadResponse({ id: "thr_dry_cancel" }),
+            wait: async ({ signal }) => {
+              waitEntered();
+              await new Promise<void>((_res, rej) => {
+                signal?.addEventListener(
+                  "abort",
+                  () => {
+                    workerAborted = true;
+                    rej(new Error("aborted"));
+                  },
+                  { once: true },
+                );
+              });
+              throw new Error("unreachable");
+            },
+            output: async () => ({ output: null }),
+            archive: async () => ({ archivedThreadIds: ["thr_dry_cancel"] } as never),
+            stop: async () => ({ ok: true }),
+          },
+        },
+      });
+      await createPlugin({ createClient: () => makeMockGitHubClient(pr, [], { mode: "gh-cli", botSlug: "alice" }) })(bb);
+      await harness.behavior.callRpc("saveSettings", {
+        authMode: "gh-cli",
+        repositories: "acme",
+        allowedAuthors: "alice",
+        reviewContextMode: "diff-only",
+      });
+      const callerCtrl = new AbortController();
+      const cliP = harness.behavior.runCli(["review", "acme/app#20", "--dry-run"], {
+        signal: callerCtrl.signal,
+      });
+      await waitEnteredP;
+      callerCtrl.abort();
+      const res = await cliP;
+      expect(res.exitCode).not.toBe(0);
+      expect(workerAborted).toBe(true);
+      await harness.lifecycle.dispose();
+    }
+
+    // 2. Disconnecting `bb pr-samurai poll` does NOT abort a shared review that `--async` attached to
+    {
+      const pr = makePr(21, "3");
+      const submitted: SubmitReviewPayload[] = [];
+      let releaseWait!: () => void;
+      const waitGate = new Promise<void>((r) => {
+        releaseWait = r;
+      });
+      let waitEntered!: () => void;
+      const waitEnteredP = new Promise<void>((r) => {
+        waitEntered = r;
+      });
+      let stopped!: () => void;
+      const stoppedP = new Promise<void>((r) => {
+        stopped = r;
+      });
+      let workerAborted = false;
+
+      const { bb, harness } = createFakePluginHost({
+        pluginId: "pr-samurai",
+        sdk: {
+          projects: { list: async () => [{ id: "proj_p", name: "Personal", kind: "personal" } as never] },
+          threads: {
+            spawn: async () => makeThreadResponse({ id: "thr_poll_shared" }),
+            wait: async ({ signal }) => {
+              signal?.addEventListener("abort", () => {
+                workerAborted = true;
+              });
+              waitEntered();
+              await waitGate;
+              return {
+                matched: true,
+                target: { kind: "status", status: "idle" },
+                threadId: "thr_poll_shared",
+                thread: makeThreadResponse({ id: "thr_poll_shared", status: "idle" }),
+              };
+            },
+            output: async () => ({
+              output: '<review verdict="can_merge">\n<reply>\n@alice Clean.\n</reply>\n<coverage>\n- Checked diff.\n</coverage>\n</review>',
+            }),
+            archive: async () => ({ archivedThreadIds: ["thr_poll_shared"] } as never),
+            stop: async () => {
+              stopped();
+              return { ok: true };
+            },
+          },
+        },
+      });
+      await createPlugin({
+        createClient: () => makeMockGitHubClient(pr, submitted, { mode: "github-app", botSlug: "pr-samurai" }),
+      })(bb);
+      await harness.behavior.callRpc("saveManualApp", { appId: "12345", privateKeyPath: "/tmp/dummy.pem" });
+      await harness.behavior.callRpc("saveSettings", {
+        authMode: "github-app",
+        repositories: "acme",
+        allowedAuthors: "alice",
+        reviewContextMode: "diff-only",
+      });
+
+      const pollCtrl = new AbortController();
+      const pollP = harness.behavior.runCli(["poll", "--json"], { signal: pollCtrl.signal });
+      await waitEnteredP;
+
+      // Attach --async to the poll-triggered review, then disconnect poll CLI
+      const attached = JSON.parse(
+        (await harness.behavior.runCli(["review", "acme/app#21", "--async", "--json"])).stdout,
+      );
+      expect(attached.reused).toBe(true);
+      expect(attached.threadId).toBe("thr_poll_shared");
+
+      pollCtrl.abort();
+      const pollRes = await pollP;
+      expect(pollRes.exitCode).not.toBe(0);
+      expect(workerAborted).toBe(false);
+
+      releaseWait();
+      await stoppedP;
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]!.event).toBe("APPROVE");
+      await harness.lifecycle.dispose();
+    }
+
+    // 3. drainActiveReviews waits for in-progress `finally` cleanup (checkout.cleanup + threads.stop)
+    //    even AFTER `activeRuns` has already been cleared.
+    {
+      const pr = makePr(22, "4");
+      let releaseCleanup!: () => void;
+      const cleanupGate = new Promise<void>((r) => {
+        releaseCleanup = r;
+      });
+      let cleanupEntered!: () => void;
+      const cleanupEnteredP = new Promise<void>((r) => {
+        cleanupEntered = r;
+      });
+      let cleanupFinished = false;
+
+      const { bb, harness } = createFakePluginHost({
+        pluginId: "pr-samurai",
+        sdk: {
+          hosts: { list: async () => [{ id: "host_1", name: "local", status: "connected" } as never] },
+          projects: {
+            list: async () => [
+              { id: "proj_std", name: "Repo", kind: "standard" } as never,
+              { id: "proj_p", name: "Personal", kind: "personal" } as never,
+            ],
+          },
+          threads: {
+            spawn: async () => makeThreadResponse({ id: "thr_drain_fin" }),
+            wait: async () => ({
+              matched: true,
+              target: { kind: "status", status: "idle" },
+              threadId: "thr_drain_fin",
+              thread: makeThreadResponse({ id: "thr_drain_fin", status: "idle" }),
+            }),
+            output: async () => ({
+              output: '<review verdict="can_merge">\n<reply>\n@alice OK.\n</reply>\n<coverage>\n- Checked.\n</coverage>\n</review>',
+            }),
+            archive: async () => ({ archivedThreadIds: ["thr_drain_fin"] } as never),
+            stop: async () => ({ ok: true }),
+          },
+        },
+      });
+      await createPlugin({
+        createClient: () => makeMockGitHubClient(pr, [], { mode: "gh-cli", botSlug: "alice" }),
+        prepareCheckout: async (opts) => ({
+          worktreeDir: `/tmp/wt/${opts.runId}`,
+          bareDir: "/tmp/bare.git",
+          headSha: opts.headSha,
+          baseSha: opts.baseSha,
+          cleanup: async () => {
+            cleanupEntered();
+            await cleanupGate;
+            cleanupFinished = true;
+          },
+        }),
+      })(bb);
+      await harness.behavior.callRpc("saveSettings", {
+        authMode: "gh-cli",
+        repositories: "acme",
+        allowedAuthors: "alice",
+        reviewContextMode: "local-checkout",
+      });
+
+      const started = await harness.behavior.runCli(["review", "acme/app#22", "--async", "--json"]);
+      expect(started.exitCode).toBe(0);
+
+      // Wait until the review has exited `activeRuns` and entered `checkout.cleanup()` inside `finally`
+      await cleanupEnteredP;
+      let disposeResolved = false;
+      const disposeP = harness.lifecycle.dispose().then(() => {
+        disposeResolved = true;
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      // `onDispose` MUST still be waiting for `checkout.cleanup()` to complete!
+      expect(disposeResolved).toBe(false);
+      releaseCleanup();
+      await disposeP;
+      expect(cleanupFinished).toBe(true);
+    }
+
+    // 4. FIFO reservation prevents a later PR from barging ahead during queued `upsertRunRecord`
+    {
+      const prMap = new Map<number, PullRequestContext>([
+        [31, makePr(31, "5")],
+        [32, makePr(32, "6")],
+        [33, makePr(33, "7")],
+        [34, makePr(34, "8")],
+      ]);
+      const waitReleases = new Map<string, () => void>();
+      const waitEntered = new Map<string, () => void>();
+      const waitEnteredP = new Map<string, Promise<void>>();
+      const spawnOrder: number[] = [];
+      let spawnSeq = 0;
+
+      const fifoClient: GitHubClient = {
+        mode: "gh-cli",
+        async testAuth() {
+          return { mode: "gh-cli", ok: true, login: "alice", botSlug: "alice", detail: "ok" };
+        },
+        async resolveBotSlug() {
+          return "alice";
+        },
+        async listReposForOwners() {
+          return [];
+        },
+        async listOpenPullRequests() {
+          return [];
+        },
+        async getPullRequestComments() {
+          return { issueComments: [], reviewComments: [] };
+        },
+        async getPullRequestContext(_o, _r, num) {
+          return prMap.get(num)!;
+        },
+        async submitPullRequestReview(_o, _r, num, payload) {
+          return { id: num, htmlUrl: `https://github.com/acme/app/pull/${num}#r`, event: payload.event, inlinePosted: 0, inlineMovedToBody: 0 };
+        },
+      };
+
+      const { bb, harness } = createFakePluginHost({
+        pluginId: "pr-samurai",
+        sdk: {
+          projects: { list: async () => [{ id: "proj_p", name: "Personal", kind: "personal" } as never] },
+          threads: {
+            spawn: async (args) => {
+              spawnSeq += 1;
+              const id = `thr_fifo_${spawnSeq}`;
+              const meta = (args as { pluginMetadata?: { prNumber?: number } }).pluginMetadata;
+              if (meta?.prNumber) spawnOrder.push(meta.prNumber);
+              waitEnteredP.set(id, new Promise<void>((r) => waitEntered.set(id, r)));
+              return makeThreadResponse({ id });
+            },
+            wait: async ({ threadId }) => {
+              await new Promise<void>((r) => {
+                waitReleases.set(threadId, r);
+                waitEntered.get(threadId)?.();
+              });
+              return {
+                matched: true,
+                target: { kind: "status", status: "idle" },
+                threadId,
+                thread: makeThreadResponse({ id: threadId, status: "idle" }),
+              };
+            },
+            output: async () => ({
+              output: '<review verdict="can_merge">\n<reply>\n@alice OK.\n</reply>\n<coverage>\n- Checked.\n</coverage>\n</review>',
+            }),
+            archive: async ({ threadId }) => ({ archivedThreadIds: [threadId] } as never),
+            stop: async () => ({ ok: true }),
+          },
+        },
+      });
+      await createPlugin({ createClient: () => fifoClient })(bb);
+      await harness.behavior.callRpc("saveSettings", {
+        authMode: "gh-cli",
+        repositories: "acme",
+        allowedAuthors: "alice",
+        reviewContextMode: "diff-only",
+      });
+
+      // Fill both slots (#31, #32)
+      await harness.behavior.runCli(["review", "acme/app#31", "--async", "--json"]);
+      await harness.behavior.runCli(["review", "acme/app#32", "--async", "--json"]);
+      for (let i = 0; i < 40 && waitReleases.size < 2; i += 1) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+
+      // Queue #33 first, then release #31 and immediately submit #34 — #33 MUST run before #34!
+      const q33P = harness.behavior.runCli(["review", "acme/app#33", "--async", "--json"]);
+      await q33P;
+      waitReleases.get("thr_fifo_1")!();
+      const q34P = harness.behavior.runCli(["review", "acme/app#34", "--async", "--json"]);
+      await q34P;
+
+      for (let i = 0; i < 40 && spawnOrder.length < 3; i += 1) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(spawnOrder.slice(0, 3)).toEqual([31, 32, 33]);
+
+      waitReleases.get("thr_fifo_2")!();
+      waitReleases.get("thr_fifo_3")?.();
+      for (let i = 0; i < 40 && spawnOrder.length < 4; i += 1) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(spawnOrder).toEqual([31, 32, 33, 34]);
+      waitReleases.get("thr_fifo_4")?.();
+      await harness.lifecycle.dispose();
+    }
+  });
 });
