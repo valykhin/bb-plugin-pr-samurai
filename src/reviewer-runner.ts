@@ -189,17 +189,51 @@ export class ReviewRunner {
     }
   }
 
-  private async resolveProjectId(config: ResolvedConfig, signal?: AbortSignal): Promise<string> {
-    if (config.projectId) return config.projectId;
-    const projects = await this.bb.sdk.projects.list({ includePersonal: true, signal });
+  private async resolveProjectId(
+    config: ResolvedConfig,
+    options: { requireStandard?: boolean; fullRepo?: string; signal?: AbortSignal },
+  ): Promise<{ projectId: string; isPersonal: boolean }> {
+    if (config.projectId) {
+      return { projectId: config.projectId, isPersonal: false };
+    }
+    const projects = await this.bb.sdk.projects.list({
+      includePersonal: true,
+      signal: options.signal,
+    });
     const personal = projects.find((p) => (p as { kind?: string }).kind === "personal");
+    const standards = projects.filter((p) => (p as { kind?: string }).kind !== "personal");
+
+    if (options.requireStandard) {
+      const repoNeedle = options.fullRepo?.toLowerCase();
+      const matchingRepo = repoNeedle
+        ? standards.find((p) => {
+            const remote = ((p as { gitRemoteUrl?: string | null }).gitRemoteUrl ?? "").toLowerCase();
+            return (
+              remote.includes(`/${repoNeedle}.git`) ||
+              remote.endsWith(`/${repoNeedle}`) ||
+              remote.includes(`:${repoNeedle}.git`)
+            );
+          })
+        : undefined;
+      const chosen = matchingRepo ?? standards[0];
+      if (chosen) {
+        return { projectId: chosen.id, isPersonal: false };
+      }
+      if (personal) {
+        return { projectId: personal.id, isPersonal: true };
+      }
+    }
+
     const chosen = personal ?? projects[0];
     if (!chosen) {
       throw new Error(
         "No BB project found for spawning reviewer threads. Set projectId in plugin settings or create a project in bb.",
       );
     }
-    return chosen.id;
+    return {
+      projectId: chosen.id,
+      isPersonal: (chosen as { kind?: string }).kind === "personal",
+    };
   }
 
   async reviewPullRequest(options: ReviewExecutionOptions): Promise<ReviewExecutionResult> {
@@ -275,39 +309,54 @@ export class ReviewRunner {
         options.contextModeOverride ?? config.reviewContextMode;
       let effectiveContextMode: ReviewContextMode = requestedContextMode;
       let checkoutFallbackReason: string | null = null;
-
       let checkoutHostId: string | null = null;
+
+      const resolvedProject = await this.resolveProjectId(config, {
+        requireStandard: requestedContextMode === "local-checkout",
+        fullRepo,
+        signal: options.signal,
+      });
+
       if (requestedContextMode === "local-checkout") {
-        checkoutHostId = await this.resolveLocalHostId(options.signal);
-        if (!checkoutHostId) {
+        if (resolvedProject.isPersonal) {
           effectiveContextMode = "diff-only";
-          checkoutFallbackReason = "No connected local BB host available for unmanaged worktree";
+          checkoutFallbackReason =
+            "BB Personal project cannot mount unmanaged worktree directories (add any standard project in BB to enable local-checkout)";
           this.bb.log.warn(
             `Local checkout skipped for ${fullRepo}#${pullNumber}, falling back to diff-only: ${checkoutFallbackReason}`,
           );
         } else {
-          try {
-            const cloneToken = github.getGitCloneToken
-              ? await github.getGitCloneToken(owner, repo, options.signal).catch(() => null)
-              : null;
-            checkout = await this.prepareCheckoutFn({
-              owner,
-              repo,
-              pullNumber,
-              headSha: pr.headSha,
-              baseSha: pr.baseSha,
-              baseRef: pr.baseRef,
-              lastReviewedSha,
-              runId,
-              token: cloneToken,
-              signal: options.signal,
-            });
-          } catch (err) {
+          checkoutHostId = await this.resolveLocalHostId(options.signal);
+          if (!checkoutHostId) {
             effectiveContextMode = "diff-only";
-            checkoutFallbackReason = err instanceof Error ? err.message : String(err);
+            checkoutFallbackReason = "No connected local BB host available for unmanaged worktree";
             this.bb.log.warn(
-              `Local checkout failed for ${fullRepo}#${pullNumber}, falling back to diff-only: ${checkoutFallbackReason}`,
+              `Local checkout skipped for ${fullRepo}#${pullNumber}, falling back to diff-only: ${checkoutFallbackReason}`,
             );
+          } else {
+            try {
+              const cloneToken = github.getGitCloneToken
+                ? await github.getGitCloneToken(owner, repo, options.signal).catch(() => null)
+                : null;
+              checkout = await this.prepareCheckoutFn({
+                owner,
+                repo,
+                pullNumber,
+                headSha: pr.headSha,
+                baseSha: pr.baseSha,
+                baseRef: pr.baseRef,
+                lastReviewedSha,
+                runId,
+                token: cloneToken,
+                signal: options.signal,
+              });
+            } catch (err) {
+              effectiveContextMode = "diff-only";
+              checkoutFallbackReason = err instanceof Error ? err.message : String(err);
+              this.bb.log.warn(
+                `Local checkout failed for ${fullRepo}#${pullNumber}, falling back to diff-only: ${checkoutFallbackReason}`,
+              );
+            }
           }
         }
       }
@@ -359,7 +408,7 @@ export class ReviewRunner {
         checkoutFallbackReason,
       });
 
-      const projectId = await this.resolveProjectId(config, options.signal);
+      const projectId = resolvedProject.projectId;
       const environment: ThreadSpawnArgs["environment"] =
         checkout && checkoutHostId
           ? {

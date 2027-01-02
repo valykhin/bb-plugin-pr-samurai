@@ -309,11 +309,11 @@ describe("bb plugin integration", () => {
     // Verify immediate 👀 acknowledgement reaction was placed on the triggering comment
     expect(counters.reactions).toEqual([{ kind: "issue-comment", id: 501, content: "eyes" }]);
 
-    // Verify spawn parameters (hidden, parentNotifications: off, prefers personal project, provider/model/reasoningLevel, unmanaged checkout path)
+    // Verify spawn parameters (hidden, parentNotifications: off, uses standard project for unmanaged local-checkout, provider/model/reasoningLevel)
     const spawnCalls = harness.inspection.sdk.callsTo("threads.spawn");
     expect(spawnCalls).toHaveLength(1);
     const spawnArg = spawnCalls[0]![0] as Record<string, unknown>;
-    expect(spawnArg.projectId).toBe("proj_personal");
+    expect(spawnArg.projectId).toBe("proj_repo");
     expect(spawnArg.visibility).toBe("hidden");
     expect(spawnArg.parentNotifications).toBe("off");
     expect(spawnArg.providerId).toBe("claude-code");
