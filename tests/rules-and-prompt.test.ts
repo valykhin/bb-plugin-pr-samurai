@@ -749,10 +749,14 @@ describe("rules loader & prompt builder", () => {
     expect(warnings.length).toBeGreaterThan(0);
   });
 
-  it("prepares an isolated detached local-checkout worktree at headSha, cleans it up, and redacts git auth tokens", async () => {
+  it("prepares an isolated detached local-checkout worktree at headSha, persists hardening config, cleans it up, and redacts all git auth token formats", async () => {
     expect(
-      sanitizeGitOutput("fatal: header AUTHORIZATION: basic c2VjcmV0 failed with ghs_1234567890"),
-    ).toBe("fatal: header AUTHORIZATION: basic [REDACTED] failed with [REDACTED_TOKEN]");
+      sanitizeGitOutput(
+        "fatal: AUTHORIZATION: basic c2VjcmV0 Bearer tok_abc ghs_1234567890 github_pat_11ABCDEF_xyz ghr_987654",
+      ),
+    ).toBe(
+      "fatal: AUTHORIZATION: basic [REDACTED] Bearer [REDACTED] [REDACTED_TOKEN] [REDACTED_TOKEN] [REDACTED_TOKEN]",
+    );
 
     const root = mkdtempSync(join(tmpdir(), "bb-pr-samurai-git-"));
     tempDirs.push(root);
@@ -806,6 +810,14 @@ describe("rules loader & prompt builder", () => {
       .toString("utf8")
       .trim();
     expect(checkedOutHead).toBe(headSha);
+
+    const localGitConfig = execFileSync("git", ["-C", checkout.worktreeDir, "config", "--local", "--list"])
+      .toString("utf8");
+    expect(localGitConfig).toContain("core.fsmonitor=false");
+    expect(localGitConfig).toContain("core.symlinks=false");
+    expect(localGitConfig).toContain("submodule.recurse=false");
+    expect(localGitConfig).toContain("core.hookspath=");
+    expect(localGitConfig).not.toContain("promisor=true");
 
     await checkout.cleanup();
     expect(existsSync(checkout.worktreeDir)).toBe(false);

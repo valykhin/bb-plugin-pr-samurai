@@ -9,6 +9,7 @@ import type { GitHubClient } from "./github-client.ts";
 import { buildReviewPrompt } from "./prompt-builder.ts";
 import {
   preparePrCheckout,
+  sanitizeGitOutput,
   type PrepareCheckoutOptions,
   type PreparedPrCheckout,
 } from "./repo-checkout.ts";
@@ -183,7 +184,10 @@ export class ReviewRunner {
       const connected = hosts.filter((h) => h.status === "connected");
       const pool = connected.length > 0 ? connected : hosts;
       const exact = pool.find((h) => h.name.trim().toLowerCase() === localName);
-      return (exact ?? pool[0])?.id ?? null;
+      if (exact) return exact.id;
+      // Only fall back when there is a single enrolled host; with multiple hosts, never guess a
+      // remote machine that cannot access the local worktree path.
+      return pool.length === 1 ? (pool[0]?.id ?? null) : null;
     } catch {
       return null;
     }
@@ -351,8 +355,13 @@ export class ReviewRunner {
                 signal: options.signal,
               });
             } catch (err) {
+              if (options.signal?.aborted) {
+                throw err;
+              }
               effectiveContextMode = "diff-only";
-              checkoutFallbackReason = err instanceof Error ? err.message : String(err);
+              checkoutFallbackReason = sanitizeGitOutput(
+                err instanceof Error ? err.message : String(err),
+              );
               this.bb.log.warn(
                 `Local checkout failed for ${fullRepo}#${pullNumber}, falling back to diff-only: ${checkoutFallbackReason}`,
               );

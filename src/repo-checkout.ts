@@ -76,8 +76,10 @@ async function withRepoLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
 export function sanitizeGitOutput(text: string): string {
   return text
     .replace(/AUTHORIZATION:\s*basic\s+[A-Za-z0-9+/=]+/gi, "AUTHORIZATION: basic [REDACTED]")
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]")
     .replace(/https?:\/\/[^/\s@]+@/gi, "https://[REDACTED]@")
-    .replace(/\bgh[psou]_[A-Za-z0-9_]+\b/g, "[REDACTED_TOKEN]");
+    .replace(/\bgithub_pat_[A-Za-z0-9_]+\b/g, "[REDACTED_TOKEN]")
+    .replace(/\bgh[psour]_[A-Za-z0-9_]+\b/g, "[REDACTED_TOKEN]");
 }
 
 /** Run `git` directly via child_process.spawn with shell disabled. */
@@ -149,19 +151,44 @@ export function defaultGitExec(
   });
 }
 
-function buildGitEnv(token: string | null | undefined, remoteUrl: string): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    GIT_TERMINAL_PROMPT: "0",
-    // Disable global/system credential helpers from interfering when we supply a scoped token.
-    GIT_ASKPASS: "",
-  };
+/** Sanitized base env for local-only git commands (never contains auth tokens or trace vars). */
+function buildLocalGitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v === undefined) continue;
+    const upper = k.toUpperCase();
+    if (
+      upper.startsWith("GIT_TRACE") ||
+      upper === "GIT_CURL_VERBOSE" ||
+      upper === "GIT_CONFIG_PARAMETERS" ||
+      upper === "GIT_CONFIG_COUNT" ||
+      upper.startsWith("GIT_CONFIG_KEY_") ||
+      upper.startsWith("GIT_CONFIG_VALUE_")
+    ) {
+      continue;
+    }
+    env[k] = v;
+  }
+  env.GIT_TERMINAL_PROMPT = "0";
+  env.GIT_ASKPASS = "";
+  return env;
+}
+
+/** Scoped network env carrying the short-lived token ONLY for remote `git fetch` calls. */
+function buildNetworkGitEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  token: string | null | undefined,
+  remoteUrl: string,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...baseEnv };
   const cleanToken = (token ?? "").trim();
   if (cleanToken && remoteUrl.startsWith("https://github.com/")) {
     const basic = Buffer.from(`x-access-token:${cleanToken}`, "utf8").toString("base64");
-    env.GIT_CONFIG_COUNT = "1";
-    env.GIT_CONFIG_KEY_0 = "http.https://github.com/.extraheader";
-    env.GIT_CONFIG_VALUE_0 = `AUTHORIZATION: basic ${basic}`;
+    env.GIT_CONFIG_COUNT = "2";
+    env.GIT_CONFIG_KEY_0 = "credential.helper";
+    env.GIT_CONFIG_VALUE_0 = "";
+    env.GIT_CONFIG_KEY_1 = "http.https://github.com/.extraheader";
+    env.GIT_CONFIG_VALUE_1 = `AUTHORIZATION: basic ${basic}`;
   }
   return env;
 }
@@ -199,13 +226,64 @@ async function hasCommit(
   return res.exitCode === 0;
 }
 
+async function removeWorktreeBestEffort(
+  gitExec: GitExecFn,
+  safeGitFlags: readonly string[],
+  bareDir: string,
+  worktreeDir: string,
+  localEnv: NodeJS.ProcessEnv,
+  strictRemoval: boolean,
+): Promise<void> {
+  try {
+    await gitExec(
+      [...safeGitFlags, "--git-dir", bareDir, "worktree", "remove", "--force", worktreeDir],
+      { env: localEnv, timeoutMs: 30_000 },
+    );
+  } catch {
+    // Fallback rmSync below removes the directory.
+  }
+
+  let removalError: unknown = null;
+  if (existsSync(worktreeDir)) {
+    try {
+      rmSync(worktreeDir, { recursive: true, force: true });
+    } catch {
+      await new Promise((r) => setTimeout(r, 250));
+      try {
+        rmSync(worktreeDir, { recursive: true, force: true });
+      } catch (err) {
+        removalError = err;
+      }
+    }
+  }
+
+  try {
+    await gitExec([...safeGitFlags, "--git-dir", bareDir, "worktree", "prune"], {
+      env: localEnv,
+      timeoutMs: 15_000,
+    });
+  } catch {
+    // Best-effort prune
+  }
+
+  if (strictRemoval && existsSync(worktreeDir)) {
+    const detail = removalError instanceof Error ? removalError.message : "directory still exists";
+    throw new Error(`Could not remove temporary worktree ${worktreeDir}: ${detail}`);
+  }
+}
+
 /**
  * Prepare a clean, single-use detached git worktree at `headSha` backed by a cached bare mirror.
  *
  * Security invariants:
- * - Git hooks (`core.hooksPath`), `core.fsmonitor`, and `core.symlinks` are explicitly disabled.
- * - Installation/CLI auth tokens are passed strictly via process environment (`GIT_CONFIG_COUNT`),
- *   never written to `.git/config` or command-line arguments, and redacted from all error messages.
+ * - `git init --bare --template=` avoids inheriting global hook templates; `core.hooksPath`,
+ *   `core.fsmonitor`, `core.symlinks`, `submodule.recurse`, and LFS smudge filters are persisted
+ *   in `bareDir/config` so subsequent read-only `git` commands in the worktree remain hardened.
+ * - Auth tokens are scoped strictly to remote `git fetch` calls via `GIT_CONFIG_COUNT` env vars,
+ *   never passed to local git commands or held in `cleanup()`, never written to `.git/config`,
+ *   and redacted from all error outputs.
+ * - Full (non-promisor) fetches guarantee offline `git diff`/`git show` in private repos without
+ *   failing on lazy blob downloads.
  * - Per-repo serialization prevents concurrent `git fetch` / `git worktree` lock races.
  */
 export async function preparePrCheckout(
@@ -218,12 +296,17 @@ export async function preparePrCheckout(
     options.cacheRootDir ?? join(homedir(), ".bb", "plugins", "pr-samurai"),
   );
   const emptyHooksDir = join(cacheRoot, "empty-hooks");
-  const bareDir = join(cacheRoot, "repos", options.owner.toLowerCase(), `${options.repo.toLowerCase()}.git`);
+  const bareDir = join(
+    cacheRoot,
+    "repos",
+    options.owner.toLowerCase(),
+    `${options.repo.toLowerCase()}.git`,
+  );
   const worktreesRoot = join(cacheRoot, "worktrees");
   const worktreeDir = join(worktreesRoot, options.runId);
   const remoteUrl =
     options.remoteUrl ?? `https://github.com/${options.owner}/${options.repo}.git`;
-  const env = buildGitEnv(options.token, remoteUrl);
+  const localEnv = buildLocalGitEnv();
   const lockKey = `${options.owner.toLowerCase()}/${options.repo.toLowerCase()}`;
 
   const safeGitFlags = [
@@ -233,9 +316,18 @@ export async function preparePrCheckout(
     "core.fsmonitor=false",
     "-c",
     "core.symlinks=false",
+    "-c",
+    "submodule.recurse=false",
+    "-c",
+    "filter.lfs.smudge=",
+    "-c",
+    "filter.lfs.process=",
+    "-c",
+    "filter.lfs.required=false",
   ];
 
   await withRepoLock(lockKey, async () => {
+    const networkEnv = buildNetworkGitEnv(localEnv, options.token, remoteUrl);
     mkdirSync(emptyHooksDir, { recursive: true });
     mkdirSync(join(cacheRoot, "repos", options.owner.toLowerCase()), { recursive: true });
     mkdirSync(worktreesRoot, { recursive: true });
@@ -243,61 +335,85 @@ export async function preparePrCheckout(
     if (!existsSync(join(bareDir, "HEAD"))) {
       mkdirSync(bareDir, { recursive: true });
       const initRes = await gitExec(
-        [...safeGitFlags, "-c", "init.defaultBranch=main", "init", "--bare", bareDir],
-        { env, signal: options.signal },
+        [
+          ...safeGitFlags,
+          "-c",
+          "init.defaultBranch=main",
+          "init",
+          "--bare",
+          "--template=",
+          bareDir,
+        ],
+        { env: localEnv, signal: options.signal },
       );
       if (initRes.exitCode !== 0) {
         throw new Error(`git init --bare failed: ${sanitizeGitOutput(initRes.stderr.trim())}`);
       }
       // Keep remote URL clean (never store credentials in .git/config).
       await gitExec(["--git-dir", bareDir, "remote", "add", "origin", remoteUrl], {
-        env,
+        env: localEnv,
         signal: options.signal,
       });
     } else {
       await gitExec(["--git-dir", bareDir, "remote", "set-url", "origin", remoteUrl], {
-        env,
+        env: localEnv,
         signal: options.signal,
       });
     }
 
+    // Persist hardening settings into bareDir/config so subsequent read-only `git` commands in
+    // detached worktrees stay locked down and clear any legacy promisor/partial-clone flags.
+    const persistentConfigs: Array<[string, string]> = [
+      ["core.hooksPath", emptyHooksDir],
+      ["core.fsmonitor", "false"],
+      ["core.symlinks", "false"],
+      ["submodule.recurse", "false"],
+      ["filter.lfs.smudge", ""],
+      ["filter.lfs.process", ""],
+      ["filter.lfs.required", "false"],
+    ];
+    for (const [k, v] of persistentConfigs) {
+      await gitExec(["--git-dir", bareDir, "config", k, v], {
+        env: localEnv,
+        signal: options.signal,
+      });
+    }
+    await gitExec(["--git-dir", bareDir, "config", "--unset-all", "remote.origin.promisor"], {
+      env: localEnv,
+      signal: options.signal,
+    }).catch(() => undefined);
+    await gitExec(
+      ["--git-dir", bareDir, "config", "--unset-all", "remote.origin.partialclonefilter"],
+      { env: localEnv, signal: options.signal },
+    ).catch(() => undefined);
+
     const [haveHead, haveBase] = await Promise.all([
-      hasCommit(gitExec, bareDir, options.headSha, env, options.signal),
-      hasCommit(gitExec, bareDir, options.baseSha, env, options.signal),
+      hasCommit(gitExec, bareDir, options.headSha, localEnv, options.signal),
+      hasCommit(gitExec, bareDir, options.baseSha, localEnv, options.signal),
     ]);
 
     if (!haveHead || !haveBase) {
       const refspecs: string[] = [];
       if (options.pullNumber > 0) {
-        refspecs.push(`+refs/pull/${options.pullNumber}/head:refs/pr-samurai/pr-${options.pullNumber}`);
+        refspecs.push(
+          `+refs/pull/${options.pullNumber}/head:refs/pr-samurai/pr-${options.pullNumber}`,
+        );
       }
       if (options.baseRef && !options.baseRef.includes("..") && !/\s/.test(options.baseRef)) {
         refspecs.push(`+refs/heads/${options.baseRef}:refs/pr-samurai/base-${options.baseRef}`);
       }
 
-      const fetchBaseArgs = [
-        ...safeGitFlags,
-        "--git-dir",
-        bareDir,
-        "fetch",
-        "--no-tags",
-        "--quiet",
-      ];
-      // Use partial clone filter on GitHub HTTPS remotes for fast, low-bandwidth fetches.
-      if (remoteUrl.startsWith("https://")) {
-        fetchBaseArgs.push("--filter=blob:none");
-      }
+      const fetchBaseArgs = [...safeGitFlags, "--git-dir", bareDir, "fetch", "--no-tags", "--quiet"];
 
       if (refspecs.length > 0) {
         const res = await gitExec([...fetchBaseArgs, "origin", ...refspecs], {
-          env,
+          env: networkEnv,
           signal: options.signal,
         });
         if (res.exitCode !== 0) {
-          // Fallback: try fetching exact SHAs directly (works for local test repos or non-PR refs).
           const shaRes = await gitExec(
             [...fetchBaseArgs, "origin", options.headSha, options.baseSha],
-            { env, signal: options.signal },
+            { env: networkEnv, signal: options.signal },
           );
           if (shaRes.exitCode !== 0) {
             throw new Error(
@@ -309,10 +425,9 @@ export async function preparePrCheckout(
         }
       }
 
-      // Ensure exact headSha is present even if the PR branch advanced after our metadata read.
-      if (!(await hasCommit(gitExec, bareDir, options.headSha, env, options.signal))) {
+      if (!(await hasCommit(gitExec, bareDir, options.headSha, localEnv, options.signal))) {
         const headRes = await gitExec([...fetchBaseArgs, "origin", options.headSha], {
-          env,
+          env: networkEnv,
           signal: options.signal,
         });
         if (headRes.exitCode !== 0) {
@@ -323,50 +438,65 @@ export async function preparePrCheckout(
           );
         }
       }
-      if (!(await hasCommit(gitExec, bareDir, options.baseSha, env, options.signal))) {
+      if (!(await hasCommit(gitExec, bareDir, options.baseSha, localEnv, options.signal))) {
         await gitExec([...fetchBaseArgs, "origin", options.baseSha], {
-          env,
+          env: networkEnv,
           signal: options.signal,
         }).catch(() => undefined);
       }
     }
 
-    // Best-effort fetch of previous reviewed SHA so `git diff <prev>...<head>` works inside worktree.
+    // Best-effort fetch of previous reviewed SHA so `git diff <prev>...<head>` works offline in worktree.
     if (
       options.lastReviewedSha &&
       FULL_SHA_RE.test(options.lastReviewedSha) &&
-      !(await hasCommit(gitExec, bareDir, options.lastReviewedSha, env, options.signal))
+      !(await hasCommit(gitExec, bareDir, options.lastReviewedSha, localEnv, options.signal))
     ) {
       await gitExec(
-        [...safeGitFlags, "--git-dir", bareDir, "fetch", "--no-tags", "--quiet", "origin", options.lastReviewedSha],
-        { env, signal: options.signal, timeoutMs: 30_000 },
+        [
+          ...safeGitFlags,
+          "--git-dir",
+          bareDir,
+          "fetch",
+          "--no-tags",
+          "--quiet",
+          "origin",
+          options.lastReviewedSha,
+        ],
+        { env: networkEnv, signal: options.signal, timeoutMs: 30_000 },
       ).catch(() => undefined);
     }
 
     if (existsSync(worktreeDir)) {
-      rmSync(worktreeDir, { recursive: true, force: true });
+      await removeWorktreeBestEffort(gitExec, safeGitFlags, bareDir, worktreeDir, localEnv, false);
     }
 
-    const addRes = await gitExec(
-      [
-        ...safeGitFlags,
-        "--git-dir",
-        bareDir,
-        "worktree",
-        "add",
-        "--detach",
-        "--force",
-        worktreeDir,
-        options.headSha,
-      ],
-      { env, signal: options.signal },
-    );
-    if (addRes.exitCode !== 0) {
-      throw new Error(
-        `git worktree add failed at ${options.headSha.slice(0, 7)}: ${sanitizeGitOutput(
-          addRes.stderr.trim(),
-        )}`,
+    try {
+      const addRes = await gitExec(
+        [
+          ...safeGitFlags,
+          "--git-dir",
+          bareDir,
+          "worktree",
+          "add",
+          "--detach",
+          "--force",
+          worktreeDir,
+          options.headSha,
+        ],
+        { env: localEnv, signal: options.signal },
       );
+      if (addRes.exitCode !== 0) {
+        throw new Error(
+          `git worktree add failed at ${options.headSha.slice(0, 7)}: ${sanitizeGitOutput(
+            addRes.stderr.trim(),
+          )}`,
+        );
+      }
+    } catch (err) {
+      // Clean up any partial directory created before abort/timeout/failure so worktrees never leak.
+      await removeWorktreeBestEffort(gitExec, safeGitFlags, bareDir, worktreeDir, localEnv, false);
+      throw err;
     }
   });
 
@@ -375,35 +505,7 @@ export async function preparePrCheckout(
     if (cleaned) return;
     cleaned = true;
     await withRepoLock(lockKey, async () => {
-      try {
-        await gitExec(
-          [...safeGitFlags, "--git-dir", bareDir, "worktree", "remove", "--force", worktreeDir],
-          { env, timeoutMs: 30_000 },
-        );
-      } catch {
-        // Ignore; fallback rmSync below removes the folder.
-      }
-      if (existsSync(worktreeDir)) {
-        try {
-          rmSync(worktreeDir, { recursive: true, force: true });
-        } catch {
-          // Brief Windows handle-release retry
-          await new Promise((r) => setTimeout(r, 250));
-          try {
-            rmSync(worktreeDir, { recursive: true, force: true });
-          } catch {
-            // Best-effort cleanup
-          }
-        }
-      }
-      try {
-        await gitExec([...safeGitFlags, "--git-dir", bareDir, "worktree", "prune"], {
-          env,
-          timeoutMs: 15_000,
-        });
-      } catch {
-        // Best-effort prune
-      }
+      await removeWorktreeBestEffort(gitExec, safeGitFlags, bareDir, worktreeDir, localEnv, true);
     });
   };
 
