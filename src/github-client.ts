@@ -12,12 +12,14 @@ import { PLUGIN_IDENTITY } from "./identity.ts";
 import type {
   AuthMode,
   AuthTestResult,
+  CommitComparisonResult,
   GitHubInlineComment,
   GitHubReactionContent,
   GitHubReactionTarget,
   GitHubReviewEvent,
   PullRequestComment,
   PullRequestCommentsSnapshot,
+  PullRequestCommitSummary,
   PullRequestContext,
   PullRequestFile,
   PullRequestReviewEntry,
@@ -109,6 +111,14 @@ export interface GitHubClient {
     content: GitHubReactionContent,
     signal?: AbortSignal,
   ): Promise<void>;
+  /** Best-effort read-only commit comparison (`baseSha...headSha`) for incremental follow-up reviews. */
+  compareCommits?(
+    owner: string,
+    repo: string,
+    baseSha: string,
+    headSha: string,
+    signal?: AbortSignal,
+  ): Promise<CommitComparisonResult | null>;
 }
 
 function buildReactionPath(owner: string, repo: string, target: GitHubReactionTarget): string {
@@ -466,7 +476,7 @@ export class GitHubAppClient implements GitHubClient {
     const token = await this.tokenForRepo(owner, repo, signal);
     const base = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
 
-    const [pr, filesPage, issuePage, reviewCommentPage, reviewsPage] = await Promise.all([
+    const [pr, filesPage, issuePage, reviewCommentPage, reviewsPage, rawCommits] = await Promise.all([
       this.requestWithToken<RawGitHubPr>(token, `${base}/pulls/${pullNumber}`, { signal }),
       paginatePages(
         (page) =>
@@ -504,6 +514,11 @@ export class GitHubAppClient implements GitHubClient {
           ),
         MAX_REVIEW_PAGES,
       ),
+      this.requestWithToken<RawGitHubCommit[]>(
+        token,
+        `${base}/pulls/${pullNumber}/commits?per_page=100`,
+        { signal },
+      ).catch(() => [] as RawGitHubCommit[]),
     ]);
 
     // Fetch repository guidance from the trusted base branch SHA so an untrusted PR cannot
@@ -526,6 +541,7 @@ export class GitHubAppClient implements GitHubClient {
       reviewCommentPage.items,
       reviewsPage.items,
       repoGuidance,
+      rawCommits,
     );
   }
 
@@ -565,6 +581,23 @@ export class GitHubAppClient implements GitHubClient {
       body: JSON.stringify({ content }),
       signal,
     });
+  }
+
+  async compareCommits(
+    owner: string,
+    repo: string,
+    baseSha: string,
+    headSha: string,
+    signal?: AbortSignal,
+  ): Promise<CommitComparisonResult | null> {
+    try {
+      const token = await this.tokenForRepo(owner, repo, signal);
+      const path = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/compare/${encodeURIComponent(baseSha)}...${encodeURIComponent(headSha)}`;
+      const raw = await this.requestWithToken<RawGitHubCompare>(token, path, { signal });
+      return mapCommitComparison(baseSha, headSha, raw);
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -862,7 +895,7 @@ export class GhCliClient implements GitHubClient {
     signal?: AbortSignal,
   ): Promise<PullRequestContext> {
     const base = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
-    const [pr, filesPage, issuePage, reviewCommentPage, reviewsPage] = await Promise.all([
+    const [pr, filesPage, issuePage, reviewCommentPage, reviewsPage, rawCommits] = await Promise.all([
       this.apiJson<RawGitHubPr>(`${base}/pulls/${pullNumber}`, { signal }),
       paginatePages(
         (page) =>
@@ -896,6 +929,9 @@ export class GhCliClient implements GitHubClient {
           ),
         MAX_REVIEW_PAGES,
       ),
+      this.apiJson<RawGitHubCommit[]>(`${base}/pulls/${pullNumber}/commits?per_page=100`, {
+        signal,
+      }).catch(() => [] as RawGitHubCommit[]),
     ]);
 
     // Fetch repository guidance from the trusted base branch SHA so an untrusted PR cannot
@@ -917,6 +953,7 @@ export class GhCliClient implements GitHubClient {
       reviewCommentPage.items,
       reviewsPage.items,
       repoGuidance,
+      rawCommits,
     );
   }
 
@@ -946,6 +983,22 @@ export class GhCliClient implements GitHubClient {
   ): Promise<void> {
     const endpoint = buildReactionPath(owner, repo, target);
     await this.apiJson(endpoint, { method: "POST", body: { content }, signal });
+  }
+
+  async compareCommits(
+    owner: string,
+    repo: string,
+    baseSha: string,
+    headSha: string,
+    signal?: AbortSignal,
+  ): Promise<CommitComparisonResult | null> {
+    try {
+      const endpoint = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/compare/${encodeURIComponent(baseSha)}...${encodeURIComponent(headSha)}`;
+      const raw = await this.apiJson<RawGitHubCompare>(endpoint, { signal });
+      return mapCommitComparison(baseSha, headSha, raw);
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -1038,6 +1091,57 @@ interface RawGitHubReview {
   user?: { login?: string; type?: string } | null;
 }
 
+interface RawGitHubCommit {
+  sha: string;
+  commit?: {
+    message?: string;
+    author?: { name?: string; date?: string } | null;
+  } | null;
+  author?: { login?: string } | null;
+}
+
+interface RawGitHubCompare {
+  status?: string;
+  commits?: RawGitHubCommit[];
+  files?: RawGitHubFile[];
+}
+
+function mapPullRequestCommit(c: RawGitHubCommit): PullRequestCommitSummary {
+  const firstLine = (c.commit?.message ?? "").split(/\r?\n/, 1)[0]?.trim() ?? "";
+  return {
+    sha: c.sha,
+    message: firstLine,
+    author: c.author?.login ?? c.commit?.author?.name ?? "",
+    date: c.commit?.author?.date ?? "",
+  };
+}
+
+function mapPullRequestFile(f: RawGitHubFile): PullRequestFile {
+  return {
+    filename: f.filename,
+    status: f.status,
+    additions: f.additions,
+    deletions: f.deletions,
+    changes: f.changes,
+    patch: f.patch,
+    previousFilename: f.previous_filename,
+  };
+}
+
+function mapCommitComparison(
+  baseSha: string,
+  headSha: string,
+  raw: RawGitHubCompare,
+): CommitComparisonResult {
+  return {
+    baseSha,
+    headSha,
+    status: raw.status ?? "ahead",
+    commits: (raw.commits ?? []).slice(-25).map(mapPullRequestCommit),
+    files: (raw.files ?? []).map(mapPullRequestFile),
+  };
+}
+
 function mapPullRequestSummary(owner: string, repo: string, pr: RawGitHubPr): PullRequestSummary {
   return {
     owner,
@@ -1096,6 +1200,7 @@ function buildPrContext(
   reviewComments: RawGitHubReviewComment[],
   reviews: RawGitHubReview[],
   repoGuidance: RepoGuidanceFile[],
+  rawCommits: RawGitHubCommit[] = [],
 ): PullRequestContext {
   return {
     owner,
@@ -1112,17 +1217,7 @@ function buildPrContext(
     baseRef: pr.base.ref,
     headRef: pr.head.ref,
     htmlUrl: pr.html_url,
-    files: files.map(
-      (f): PullRequestFile => ({
-        filename: f.filename,
-        status: f.status,
-        additions: f.additions,
-        deletions: f.deletions,
-        changes: f.changes,
-        patch: f.patch,
-        previousFilename: f.previous_filename,
-      }),
-    ),
+    files: files.map(mapPullRequestFile),
     filesPaginationTruncated,
     issueComments: issueComments.map(mapIssueComment),
     reviewComments: reviewComments.map(mapReviewComment),
@@ -1138,5 +1233,6 @@ function buildPrContext(
       }),
     ),
     repoGuidance,
+    commits: rawCommits.slice(-25).map(mapPullRequestCommit),
   };
 }

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 type ThreadSpawnArgs = Parameters<BbPluginApi["sdk"]["threads"]["spawn"]>[0];
 import { validateConfigForPolling, type ResolvedConfig } from "./config.ts";
+import { findLastBotReviewedSha } from "./dialogue.ts";
 import { buildDiffLineMap } from "./diff-hunks.ts";
 import type { GitHubClient } from "./github-client.ts";
 import { buildReviewPrompt } from "./prompt-builder.ts";
@@ -211,7 +212,7 @@ export class ReviewRunner {
     try {
       releaseSlot = await this.concurrency.acquire(config.maxConcurrency, options.signal);
 
-      const [pr, botSlug, actorLogin] = await Promise.all([
+      const [rawPr, botSlug, actorLogin, existingPrState] = await Promise.all([
         options.prefetchedContext
           ? Promise.resolve(options.prefetchedContext)
           : github.getPullRequestContext(owner, repo, pullNumber, options.signal),
@@ -221,7 +222,25 @@ export class ReviewRunner {
         github.resolveActorLogin
           ? github.resolveActorLogin(options.signal)
           : Promise.resolve(undefined),
+        this.store.getPrState(owner, repo, pullNumber),
       ]);
+
+      // On follow-up rounds where new commits arrived since our last review, fetch the read-only
+      // incremental comparison (`lastReviewedSha...headSha`) so new fixes are never truncated away.
+      let pr = rawPr;
+      if (pr.incrementalDiff === undefined && github.compareCommits) {
+        const lastReviewedSha =
+          findLastBotReviewedSha(pr, botSlug, { authMode: github.mode, actorLogin }) ??
+          existingPrState.lastReviewedSha;
+        if (lastReviewedSha && lastReviewedSha.toLowerCase() !== pr.headSha.toLowerCase()) {
+          const comparison = await github
+            .compareCommits(owner, repo, lastReviewedSha, pr.headSha, options.signal)
+            .catch(() => null);
+          if (comparison) {
+            pr = { ...pr, incrementalDiff: comparison };
+          }
+        }
+      }
       headSha = pr.headSha;
 
       const triggerAuthor = options.triggerAuthor ?? pr.author;

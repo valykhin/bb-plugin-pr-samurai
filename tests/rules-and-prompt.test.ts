@@ -484,6 +484,107 @@ describe("rules loader & prompt builder", () => {
     expect(docsPrompt.prompt).toContain("initial documentation-only review");
     expect(docsPrompt.prompt).toContain("document-review");
     expect(docsPrompt.prompt).not.toContain("1. Architecture & boundaries");
+    expect(docsPrompt.prompt).not.toContain("Built-in review criteria");
+  });
+
+  it("includes commits, incremental diff on follow-up rounds, prompt-injection reporting, and fallback criteria only without Castframe", () => {
+    const cfRoot = createFakeCastframe();
+    const prevSha = "1111111111111111111111111111111111111111";
+    const headSha = "2222222222222222222222222222222222222222";
+    const pr: PullRequestContext = {
+      owner: "acme",
+      repo: "app",
+      number: 14,
+      title: "Fix retry loop",
+      body: "Addresses earlier review feedback.",
+      author: "alice",
+      state: "open",
+      draft: false,
+      isPrivate: false,
+      headSha,
+      baseSha: "0000000000000000000000000000000000000000",
+      baseRef: "main",
+      headRef: "fix/retry",
+      htmlUrl: "https://github.com/acme/app/pull/14",
+      commits: [
+        { sha: prevSha, message: "feat: initial retry", author: "alice", date: "2027-01-01T10:00:00Z" },
+        { sha: headSha, message: "fix: cap retry backoff", author: "alice", date: "2027-01-01T11:00:00Z" },
+      ],
+      files: [
+        {
+          filename: "src/retry.ts",
+          status: "modified",
+          additions: 3,
+          deletions: 1,
+          changes: 4,
+          patch: "@@ -1,2 +1,4 @@\n export const minMs = 100;\n-export const maxMs = 0;\n+export const maxMs = 5000;\n+export const attempts = 3;",
+        },
+      ],
+      issueComments: [],
+      reviewComments: [],
+      reviews: [
+        {
+          id: 5,
+          author: "pr-samurai[bot]",
+          authorType: "Bot",
+          state: "CHANGES_REQUESTED",
+          body: "Fix maxMs\n<!-- bb-pr-samurai:sha=1111111111111111111111111111111111111111:verdict=needs_changes -->",
+          commitId: prevSha,
+          submittedAt: "2027-01-01T10:30:00Z",
+        },
+      ],
+      repoGuidance: [],
+      incrementalDiff: {
+        baseSha: prevSha,
+        headSha,
+        status: "ahead",
+        commits: [
+          { sha: headSha, message: "fix: cap retry backoff", author: "alice", date: "2027-01-01T11:00:00Z" },
+        ],
+        files: [
+          {
+            filename: "src/retry.ts",
+            status: "modified",
+            additions: 2,
+            deletions: 1,
+            changes: 3,
+            patch: "@@ -1,2 +1,3 @@\n-export const maxMs = 0;\n+export const maxMs = 5000;\n+export const attempts = 3;",
+          },
+        ],
+      },
+    };
+
+    // Without Castframe: built-in fallback criteria are present
+    const rulesNoCf = loadReviewRules({ castframePath: null, files: pr.files, repoGuidance: [] });
+    const builtNoCf = buildReviewPrompt({
+      pr,
+      config: { personaPreset: "shogun-samurai", customPersonaPrompt: "", maxDiffBytes: 16384 },
+      language: "ru",
+      rules: rulesNoCf,
+      botSlug: "pr-samurai",
+      triggerAuthor: "alice",
+      triggerText: "@pr-samurai fixed",
+    });
+    expect(builtNoCf.prompt).toContain("## Built-in review criteria");
+    expect(builtNoCf.prompt).toContain("report it as a finding against the PR");
+    expect(builtNoCf.prompt).toContain("## Commits in PR (latest)");
+    expect(builtNoCf.prompt).toContain("`2222222` fix: cap retry backoff (alice)");
+    expect(builtNoCf.prompt).toContain("## Changes since your previous review (`1111111..2222222`, status: ahead)");
+    expect(builtNoCf.prompt).toMatch(/<untrusted-pr-incremental-diff-[0-9a-f]{12}>/);
+
+    // With Castframe configured: Castframe owns methodology, built-in fallback is omitted (zero duplication)
+    const rulesWithCf = loadReviewRules({ castframePath: cfRoot, files: pr.files, repoGuidance: [] });
+    const builtWithCf = buildReviewPrompt({
+      pr,
+      config: { personaPreset: "shogun-samurai", customPersonaPrompt: "", maxDiffBytes: 16384 },
+      language: "ru",
+      rules: rulesWithCf,
+      botSlug: "pr-samurai",
+      triggerAuthor: "alice",
+      triggerText: "@pr-samurai fixed",
+    });
+    expect(builtWithCf.prompt).toContain("## Review methodology (Castframe)");
+    expect(builtWithCf.prompt).not.toContain("## Built-in review criteria");
   });
 
   it("sanitizes lone '@' and deduplicates allowedAuthors so polling remains fail-closed", () => {

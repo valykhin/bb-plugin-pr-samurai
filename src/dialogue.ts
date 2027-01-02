@@ -161,6 +161,42 @@ export function hasPriorBotReview(
   return false;
 }
 
+/**
+ * Find the most recent 40-char commit SHA reviewed by the bot on this PR, if any.
+ * Used to fetch an incremental `compare(lastReviewedSha...headSha)` diff on follow-up rounds.
+ */
+export function findLastBotReviewedSha(
+  pr: PullRequestContext,
+  botSlug: string,
+  options?: {
+    authMode?: AuthMode;
+    actorLogin?: string;
+  },
+): string | null {
+  const authMode = options?.authMode ?? "github-app";
+  const actorLogin = options?.actorLogin ?? botSlug;
+
+  let latestTs = -Infinity;
+  let latestSha: string | null = null;
+  for (const review of pr.reviews) {
+    const body = review.body.trim();
+    const sha = (review.commitId ?? "").trim();
+    if (!body || !/^[0-9a-f]{40}$/i.test(sha)) continue;
+    if (
+      classifyRole(review.author, review.authorType, body, pr.author, botSlug, authMode, actorLogin) !==
+      "reviewer-bot"
+    ) {
+      continue;
+    }
+    const ts = Date.parse(review.submittedAt || "") || 0;
+    if (ts >= latestTs) {
+      latestTs = ts;
+      latestSha = sha;
+    }
+  }
+  return latestSha;
+}
+
 export function formatDialogueForPrompt(entries: readonly DialogueEntry[]): string {
   if (entries.length === 0) {
     return "(No prior conversation on this pull request.)";

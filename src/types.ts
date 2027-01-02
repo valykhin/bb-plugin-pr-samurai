@@ -85,6 +85,21 @@ export interface RepoGuidanceFile {
   content: string;
 }
 
+export interface PullRequestCommitSummary {
+  sha: string;
+  message: string;
+  author: string;
+  date: string;
+}
+
+export interface CommitComparisonResult {
+  baseSha: string;
+  headSha: string;
+  status: "ahead" | "behind" | "diverged" | "identical" | string;
+  commits: PullRequestCommitSummary[];
+  files: PullRequestFile[];
+}
+
 export interface PullRequestContext {
   owner: string;
   repo: string;
@@ -106,6 +121,10 @@ export interface PullRequestContext {
   reviewComments: PullRequestComment[];
   reviews: PullRequestReviewEntry[];
   repoGuidance: RepoGuidanceFile[];
+  /** Latest commits on the PR (newest last, capped). */
+  commits?: PullRequestCommitSummary[];
+  /** Incremental diff since the bot's previous reviewed SHA on follow-up rounds. */
+  incrementalDiff?: CommitComparisonResult | null;
 }
 
 export interface PullRequestCommentsSnapshot {
