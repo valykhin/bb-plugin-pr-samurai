@@ -731,16 +731,170 @@ function summarizeForTable(body: string): string {
   return cleaned.length > 160 ? `${cleaned.slice(0, 157)}...` : cleaned;
 }
 
+function isValidNextJsonTokenAfterComma(raw: string, commaIdx: number): boolean {
+  let k = commaIdx + 1;
+  while (k < raw.length && (raw[k] === " " || raw[k] === "\t" || raw[k] === "\r" || raw[k] === "\n")) {
+    k += 1;
+  }
+  if (k >= raw.length) return true;
+  const c = raw[k]!;
+  return (
+    c === '"' ||
+    c === "{" ||
+    c === "[" ||
+    c === "}" ||
+    c === "]" ||
+    c === "-" ||
+    (c >= "0" && c <= "9") ||
+    raw.startsWith("true", k) ||
+    raw.startsWith("false", k) ||
+    raw.startsWith("null", k)
+  );
+}
+
+/**
+ * Repair common LLM JSON slips inside string literals:
+ * - unescaped double quotes inside prose/backticks (e.g. ``for `"judge"` instead``),
+ * - raw newlines/tabs inside string literals,
+ * - invalid backslash escapes (e.g. Windows paths `D:\projects` or regex `\s`),
+ * - trailing commas before `}` or `]`.
+ */
+function repairLlmJson(raw: string): string {
+  const out: string[] = [];
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!;
+
+    if (!inString) {
+      if (ch === '"') {
+        inString = true;
+      }
+      out.push(ch);
+      continue;
+    }
+
+    if (escaped) {
+      out.push(ch);
+      escaped = false;
+      continue;
+    }
+
+    if (ch === "\\") {
+      const next = raw[i + 1];
+      if (
+        next === '"' ||
+        next === "\\" ||
+        next === "/" ||
+        next === "b" ||
+        next === "f" ||
+        next === "n" ||
+        next === "r" ||
+        next === "t" ||
+        (next === "u" && /^[0-9a-fA-F]{4}/.test(raw.slice(i + 2, i + 6)))
+      ) {
+        out.push(ch);
+        escaped = true;
+      } else {
+        // Invalid JSON escape sequence (e.g. `\s`, `\_`, `D:\proj`) -> escape the backslash.
+        out.push("\\\\");
+      }
+      continue;
+    }
+
+    if (ch === "\n") {
+      out.push("\\n");
+      continue;
+    }
+    if (ch === "\r") {
+      continue;
+    }
+    if (ch === "\t") {
+      out.push("\\t");
+      continue;
+    }
+
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < raw.length && (raw[j] === " " || raw[j] === "\t" || raw[j] === "\r" || raw[j] === "\n")) {
+        j += 1;
+      }
+      const after = j < raw.length ? raw[j]! : "";
+      const isStructuralClose =
+        j >= raw.length ||
+        after === ":" ||
+        after === "}" ||
+        after === "]" ||
+        (after === "," && isValidNextJsonTokenAfterComma(raw, j));
+
+      if (isStructuralClose) {
+        inString = false;
+        out.push('"');
+      } else {
+        out.push('\\"');
+      }
+      continue;
+    }
+
+    out.push(ch);
+  }
+
+  // Strip trailing commas before closing } or ] outside strings.
+  const repaired = out.join("");
+  return stripTrailingCommasOutsideStrings(repaired);
+}
+
+function stripTrailingCommasOutsideStrings(json: string): string {
+  const out: string[] = [];
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < json.length; i += 1) {
+    const ch = json[i]!;
+    if (inString) {
+      out.push(ch);
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out.push(ch);
+      continue;
+    }
+    if (ch === ",") {
+      let j = i + 1;
+      while (j < json.length && (json[j] === " " || json[j] === "\t" || json[j] === "\r" || json[j] === "\n")) {
+        j += 1;
+      }
+      if (json[j] === "}" || json[j] === "]") {
+        continue;
+      }
+    }
+    out.push(ch);
+  }
+  return out.join("");
+}
+
 function tryParseJsonTolerant(raw: string): unknown {
   try {
     return JSON.parse(raw);
   } catch {
-    // Strip trailing commas before closing } or ] (common minor LLM JSON mistake).
-    const stripped = raw.replace(/,\s*([}\]])/g, "$1");
+    const stripped = stripTrailingCommasOutsideStrings(raw);
     try {
       return JSON.parse(stripped);
     } catch {
-      return undefined;
+      const repaired = repairLlmJson(raw);
+      try {
+        return JSON.parse(repaired);
+      } catch {
+        return undefined;
+      }
     }
   }
 }

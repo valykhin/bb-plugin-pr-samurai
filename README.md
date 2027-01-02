@@ -21,8 +21,7 @@
   <a href="#github-app-setup-1-click-or-manual-no-webhooks">GitHub App</a> ·
   <a href="#the-bushido-code">Bushido Code</a> ·
   <a href="#security-permissions--cost">Security</a> ·
-  <a href="#cli--settings-reference">Reference</a> ·
-  <a href="docs/brand/brandbook.md">Brandbook</a>
+  <a href="#cli--settings-reference">Reference</a>
 </p>
 
 ---
@@ -158,7 +157,7 @@ bb pr-samurai config --set pollingEnabled=true
 | `personaPreset` | **`shogun-samurai`** *(default)*, `calm-sensei`, `neutral-engineer`, `custom` | `shogun-samurai` addresses the requester by `@handle` and opens with a brief, dignified Bushido assessment of the PR; `calm-sensei` uses a restrained mentor voice; `neutral-engineer` uses plain staff-engineer prose with zero samurai imagery. |
 | `customPersonaPrompt` | `""` (max 4096 chars) | Appended to the active preset, or replaces the preset voice when `personaPreset=custom`. |
 | `triggerPatterns` | `@pr-samurai` and `@bot` *(one per line)* | Supports case-insensitive `@handle` mention boundaries, plain substrings, or `/regex/flags`. |
-| `reviewLanguage` | **`auto`** *(default)*, `en`, `ru` | `auto` replies in the language of the triggering comment (or `--focus`, falling back to PR title/body for bare `@pr-samurai` mentions). |
+| `reviewLanguage` | **`auto`** *(default)*, `en` | `auto` replies in the language of the triggering comment (or `--focus`, falling back to PR title/body for bare `@pr-samurai` mentions); `en` forces English. |
 | `castframePath` | `""` | Optional Castframe rules source: pass a version/ref (e.g. `v0.58.0`, `main`, `owner/repo@v0.58.0`, or a GitHub URL) to fetch read-only from GitHub with caching, OR pass a local Castframe checkout path. Combines `code-review`, `engineering-review-axes`, and/or `document-review` with repo `AGENTS.md`/`CLAUDE.md` fetched from the trusted base branch. |
 
 ---
@@ -200,7 +199,7 @@ bb pr-samurai config --set pollingEnabled=true
 |---|---|---|
 | **1. Connect GitHub** (`authMode`) | `github-app` | Honest readiness checklist, segmented toggle (`GitHub App` / `gh CLI fallback`), 1-click GitHub App setup (auto-folds once connected), Install/Manage link, live **Test Connection**, and collapsible manual credentials & confirmed disconnect. |
 | **2. Watch Repositories** (`repositories`, `allowedAuthors`, `pollingEnabled`, `pollIntervalMinutes`, `reviewOnOpen`, `triggerPatterns`) | `pollingEnabled=true`, `2 min`, `@pr-samurai` / `@bot` | Unified repo list (`owner`, `owner/repo`, `-owner/repo`), fail-closed allowed authors (auto-trimmed), background polling interval (`1`–`60` min), optional auto-review on open PRs, and collapsible trigger phrases. |
-| **3. Review Style** (`personaPreset`, `reviewLanguage`, `customPersonaPrompt`) | `shogun-samurai`, `auto`, `""` | Segmented pickers for voice (`Shogun Samurai`, `Calm Sensei`, `Neutral Engineer`, `Custom`) and reply language (`Auto`, `English`, `Russian`), plus collapsible extra instructions. |
+| **3. Review Style** (`personaPreset`, `reviewLanguage`, `customPersonaPrompt`) | `shogun-samurai`, `auto`, `""` | Segmented pickers for voice (`Shogun Samurai`, `Calm Sensei`, `Neutral Engineer`, `Custom`) and reply language (`Auto`, `English`), plus collapsible extra instructions. |
 | **4. Engine & Advanced** (`reviewContextMode`, `castframePath`, Harness/Model/Reasoning) | `local-checkout`, BB default | Segmented control for code inspection depth (`Full repo checkout` vs `Diff only`), installed BB harness/model/reasoning dropdowns, collapsible Castframe version/path, and **Reset to defaults**. |
 
 ---
@@ -216,9 +215,8 @@ bb plugin logs pr-samurai -n 50
 - **Polling reports `allowedAuthors is empty`:** configure at least one GitHub username (`bb pr-samurai config --set allowedAuthors=your-login` or in **2. Watch Repositories**).
 - **Inline comments moved to summary:** PR Samurai strictly validates every line against GitHub diff hunks (and retries on HTTP `422`), relocating out-of-hunk comments into the review body so reviews never fail silently.
 
-## Brand & Development
+## Development
 
-- Brandbook, W3C DTCG tokens, and interactive showcase: [`docs/brand/brandbook.md`](docs/brand/brandbook.md), [`docs/brand/tokens.json`](docs/brand/tokens.json), [`docs/brand/preview.html`](docs/brand/preview.html).
 - Agent skill reference: [`skills/pr-samurai/SKILL.md`](skills/pr-samurai/SKILL.md).
 - Local verification: `npm install && npm run typecheck && npm test && npm run build`.
 

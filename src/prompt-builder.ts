@@ -333,6 +333,7 @@ export function buildReviewPrompt(options: {
     "- Put every line-specific defect in `inlineComments` with exact `severity` (`blocking` | `limited` | `cosmetic` | `question`), `path`, and `R<n>`/`L<n>` line number; put cross-file or non-line findings in `generalFindings` so the rendered review report has a complete structured table of findings by criticality.",
     "- Structure each finding `body` clearly for GitHub readability: concise title/issue on the first line, then `**Где:**` / `**Where:**`, optional short diff quote in a fenced code block, `**Сценарий:**` / `**Scenario:**` (concrete failure steps), and `**Что изменить:**` / `**Fix:**`.",
     "- `inlineComments[].path` MUST match one of the file paths in the diff exactly; omit `startLine` for single-line comments (if present, `startLine < line` in the same hunk).",
+    "- Keep JSON strictly valid: escape every double quote (`\\\"`) and backslash (`\\\\`) inside string values, including inside inline backticks (e.g. `` `\\\"judge\\\"` ``) and regexes.",
     "- Keep findings focused, concrete, and high-signal (zero duplicate entries and zero style nitpicks).",
   );
 

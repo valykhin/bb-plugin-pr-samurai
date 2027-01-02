@@ -699,4 +699,37 @@ describe("GitHub client adapters & review parser", () => {
     expect(formatted.body).toContain("| Контекст (токены) | 347 461 |");
     expect(formatted.body).not.toContain("| Провайдер |");
   });
+
+  it("repairs unescaped interior quotes, invalid backslash escapes, and raw newlines inside LLM JSON strings", () => {
+    const brokenLlmJson = [
+      "```json",
+      "{",
+      '  "verdict": "needs_changes",',
+      '  "reply": "@alice Strong base, fix `\\"judge\\"` and `"judge"` handling.",',
+      '  "summary": "See regex \\s+ and Windows path D:\\projects\\app.",',
+      '  "inlineComments": [',
+      "    {",
+      '      "path": "harness/metrics.py",',
+      '      "startLine": 1587,',
+      '      "line": 1611,',
+      '      "side": "RIGHT",',
+      '      "severity": "limited",',
+      '      "body": "Total bytes zeroed for `"judge"` instead of preserving value.\nLine two raw newline."',
+      "    }",
+      "  ],",
+      '  "coverage": ["Checked harness/metrics.py"],',
+      '  "followUpQuestions": []',
+      "}",
+      "```",
+    ].join("\n");
+
+    const parsed = parseReviewerOutput(brokenLlmJson);
+    expect(parsed.rawFallback).toBe(false);
+    expect(parsed.verdict).toBe("needs_changes");
+    expect(parsed.reply).toContain('`"judge"`');
+    expect(parsed.summary).toContain("D:\\projects\\app");
+    expect(parsed.inlineComments).toHaveLength(1);
+    expect(parsed.inlineComments[0]!.path).toBe("harness/metrics.py");
+    expect(parsed.inlineComments[0]!.body).toContain('`"judge"`');
+  });
 });

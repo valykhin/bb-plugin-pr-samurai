@@ -784,7 +784,6 @@ const LANGUAGE_OPTIONS: Array<{
 }> = [
   { id: "auto", label: "Auto (match author)" },
   { id: "en", label: "English" },
-  { id: "ru", label: "Russian" },
 ];
 
 function ReviewStyleSection() {
