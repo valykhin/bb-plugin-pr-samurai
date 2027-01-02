@@ -11,6 +11,7 @@ import type {
   GitHubReviewEvent,
   ParsedReviewOutput,
   ResolvedReviewLanguage,
+  ReviewContextMode,
   ReviewTelemetry,
   ReviewVerdict,
 } from "./types.ts";
@@ -261,7 +262,7 @@ const SEVERITY_ORDER: Record<FindingSeverity, number> = {
   question: 3,
 };
 
-const FENCE_OPEN_RE = /^[ \t]*(`{3,})([^`\r\n]*)$/;
+const FENCE_OPEN_RE = /^[ \t]*(`{3,}|~{3,})([^`\r\n]*)$/;
 
 /**
  * Scan Markdown fenced code blocks line-by-line so non-JSON code blocks (e.g. ```ts ... ```)
@@ -270,6 +271,7 @@ const FENCE_OPEN_RE = /^[ \t]*(`{3,})([^`\r\n]*)$/;
 function extractJsonFenceCandidates(text: string): string[] {
   const lines = text.split(/\r?\n/);
   const candidates: string[] = [];
+  let activeFenceChar = "";
   let activeTicks = 0;
   let activeLang = "";
   let buffer: string[] = [];
@@ -278,6 +280,7 @@ function extractJsonFenceCandidates(text: string): string[] {
     if (activeTicks === 0) {
       const openMatch = FENCE_OPEN_RE.exec(line);
       if (openMatch) {
+        activeFenceChar = openMatch[1]![0]!;
         activeTicks = openMatch[1]!.length;
         activeLang = openMatch[2]!.trim().toLowerCase();
         buffer = [];
@@ -286,11 +289,15 @@ function extractJsonFenceCandidates(text: string): string[] {
     }
 
     const trimmed = line.trim();
-    if (trimmed.length >= activeTicks && /^`+$/.test(trimmed)) {
+    if (
+      trimmed.length >= activeTicks &&
+      trimmed.split("").every((ch) => ch === activeFenceChar)
+    ) {
       if (activeLang === "" || activeLang === "json") {
         const body = buffer.join("\n").trim();
         if (body) candidates.push(body);
       }
+      activeFenceChar = "";
       activeTicks = 0;
       activeLang = "";
       buffer = [];
@@ -313,12 +320,6 @@ function parseTagAttributes(rawAttrs: string): Record<string, string> {
     attrs[key] = val;
   }
   return attrs;
-}
-
-function extractSingleSection(inner: string, tagName: string): string {
-  const re = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)<\\/${tagName}>`, "i");
-  const match = re.exec(inner);
-  return match ? match[1]!.trim() : "";
 }
 
 function parseBulletSection(raw: string): string[] {
@@ -369,82 +370,198 @@ function parseTaggedEarlierComments(raw: string): ParsedReviewOutput["earlierCom
   return out;
 }
 
-/**
- * Parse Markdown-native tagged review output (`<review verdict="...">...</review>`).
- * Because Markdown and code blocks live directly inside tags with zero JSON escaping,
- * unescaped quotes, backslashes, and multiline code fences never break parsing.
- */
-function parseTaggedReviewOutput(rawOutput: string): ParsedReviewOutput | null {
-  const openRe = /<review\b([^>]*)>/gi;
-  let lastOpen: RegExpExecArray | null = null;
-  let m: RegExpExecArray | null;
-  while ((m = openRe.exec(rawOutput)) !== null) {
-    if (/\bverdict\s*=/i.test(m[1] ?? "")) {
-      lastOpen = m;
-    }
-  }
-  if (!lastOpen) return null;
+const STRUCTURAL_SECTION_TAG_RE =
+  /^<(reply|summary|five-axis|missing-tests|recommendations|earlier-comments|coverage|questions|inline|finding)\b([^>]*)>$/i;
+const STRUCTURAL_ONE_LINE_SECTION_RE =
+  /^<(reply|summary|five-axis|missing-tests|recommendations|earlier-comments|coverage|questions|inline|finding)\b([^>]*)>([\s\S]*?)<\/\1>$/i;
+const REVIEW_OPEN_LINE_RE = /^<review\b([^>]*)>$/i;
+const REVIEW_CLOSE_LINE_RE = /^<\/review>$/i;
 
-  const attrs = parseTagAttributes(lastOpen[1] ?? "");
-  const verdict = normalizeVerdict(attrs.verdict);
-  if (!verdict) return null;
+interface TaggedReviewAccumulator {
+  verdict: ReviewVerdict;
+  sections: Map<string, string>;
+  inlineComments: ParsedReviewOutput["inlineComments"];
+  generalFindings: GeneralFinding[];
+}
 
-  const bodyStart = lastOpen.index + lastOpen[0].length;
-  const closeIdx = rawOutput.toLowerCase().lastIndexOf("</review>");
-  const inner = (closeIdx > bodyStart ? rawOutput.slice(bodyStart, closeIdx) : rawOutput.slice(bodyStart)).trim();
-
-  const inlineComments: ParsedReviewOutput["inlineComments"] = [];
-  const inlineRe = /<inline\b([^>]*)>([\s\S]*?)<\/inline>/gi;
-  let inl: RegExpExecArray | null;
-  while ((inl = inlineRe.exec(inner)) !== null) {
-    const a = parseTagAttributes(inl[1] ?? "");
-    const path = (a.path ?? a.file ?? "").trim();
-    const lineNum = Number(a.line);
-    const body = inl[2]!.trim();
-    if (!path || !Number.isInteger(lineNum) || lineNum <= 0 || !body) continue;
-    const sideRaw = (a.side ?? "RIGHT").trim().toUpperCase();
+function commitTaggedSection(
+  acc: TaggedReviewAccumulator,
+  tag: string,
+  attrs: Record<string, string>,
+  rawBody: string,
+): void {
+  const body = rawBody.trim();
+  if (!body) return;
+  if (tag === "inline") {
+    const path = (attrs.path ?? attrs.file ?? "").trim();
+    const lineNum = Number(attrs.line);
+    if (!path || !Number.isInteger(lineNum) || lineNum <= 0) return;
+    const sideRaw = (attrs.side ?? "RIGHT").trim().toUpperCase();
     const side: "LEFT" | "RIGHT" = sideRaw === "LEFT" ? "LEFT" : "RIGHT";
-    const startRaw = a["start-line"] ?? a.startline;
+    const startRaw = attrs["start-line"] ?? attrs.startline;
     const startNum = startRaw !== undefined ? Number(startRaw) : NaN;
     const startLine = Number.isInteger(startNum) && startNum > 0 ? startNum : undefined;
-    inlineComments.push({
+    acc.inlineComments.push({
       path,
       line: lineNum,
       side,
       startLine,
-      severity: normalizeSeverity(a.severity),
+      severity: normalizeSeverity(attrs.severity),
       body,
     });
+    return;
   }
-
-  const generalFindings: GeneralFinding[] = [];
-  const findingRe = /<finding\b([^>]*)>([\s\S]*?)<\/finding>/gi;
-  let fnd: RegExpExecArray | null;
-  while ((fnd = findingRe.exec(inner)) !== null) {
-    const a = parseTagAttributes(fnd[1] ?? "");
-    const body = fnd[2]!.trim();
-    if (!body) continue;
-    generalFindings.push({
-      severity: normalizeSeverity(a.severity),
-      area: (a.area ?? a.location ?? a.path ?? "General").trim() || "General",
+  if (tag === "finding") {
+    acc.generalFindings.push({
+      severity: normalizeSeverity(attrs.severity),
+      area: (attrs.area ?? attrs.location ?? attrs.path ?? "General").trim() || "General",
       body,
     });
+    return;
   }
+  if (!acc.sections.has(tag)) {
+    acc.sections.set(tag, body);
+  }
+}
 
+function finalizeTaggedReview(acc: TaggedReviewAccumulator): ParsedReviewOutput {
   return {
-    verdict,
-    reply: extractSingleSection(inner, "reply"),
-    summary: extractSingleSection(inner, "summary"),
-    fiveAxisSummary: parseTaggedFiveAxis(extractSingleSection(inner, "five-axis")),
-    generalFindings,
-    inlineComments,
-    missingTests: parseBulletSection(extractSingleSection(inner, "missing-tests")),
-    recommendations: parseBulletSection(extractSingleSection(inner, "recommendations")),
-    earlierComments: parseTaggedEarlierComments(extractSingleSection(inner, "earlier-comments")),
-    coverage: parseBulletSection(extractSingleSection(inner, "coverage")),
-    followUpQuestions: parseBulletSection(extractSingleSection(inner, "questions")),
+    verdict: acc.verdict,
+    reply: acc.sections.get("reply") ?? "",
+    summary: acc.sections.get("summary") ?? "",
+    fiveAxisSummary: parseTaggedFiveAxis(acc.sections.get("five-axis") ?? ""),
+    generalFindings: acc.generalFindings,
+    inlineComments: acc.inlineComments,
+    missingTests: parseBulletSection(acc.sections.get("missing-tests") ?? ""),
+    recommendations: parseBulletSection(acc.sections.get("recommendations") ?? ""),
+    earlierComments: parseTaggedEarlierComments(acc.sections.get("earlier-comments") ?? ""),
+    coverage: parseBulletSection(acc.sections.get("coverage") ?? ""),
+    followUpQuestions: parseBulletSection(acc.sections.get("questions") ?? ""),
     rawFallback: false,
   };
+}
+
+/**
+ * Parse Markdown-native tagged review output (`<review verdict="...">...</review>`).
+ * Uses a fence-aware line-by-line scanner that only recognizes structural tags standing
+ * on their own line outside fenced code blocks, so quoted `<review verdict="...">` tags
+ * or `</inline>` snippets inside review prose or code blocks can never hijack verdicts or
+ * truncate findings.
+ */
+function parseTaggedReviewOutput(rawOutput: string): ParsedReviewOutput | null {
+  const lines = rawOutput.split(/\r?\n/);
+  const completed: ParsedReviewOutput[] = [];
+
+  let fenceChar = "";
+  let fenceLen = 0;
+  let currentReview: TaggedReviewAccumulator | null = null;
+  let activeSection: { tag: string; attrs: Record<string, string>; lines: string[] } | null = null;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+
+    if (fenceLen > 0) {
+      if (activeSection) activeSection.lines.push(line);
+      if (
+        trimmed.length >= fenceLen &&
+        trimmed.split("").every((ch) => ch === fenceChar)
+      ) {
+        fenceChar = "";
+        fenceLen = 0;
+      }
+      continue;
+    }
+
+    const fenceOpen = FENCE_OPEN_RE.exec(line);
+    if (fenceOpen) {
+      fenceChar = fenceOpen[1]![0]!;
+      fenceLen = fenceOpen[1]!.length;
+      if (activeSection) activeSection.lines.push(line);
+      continue;
+    }
+
+    if (!currentReview) {
+      const openMatch = REVIEW_OPEN_LINE_RE.exec(trimmed);
+      if (openMatch) {
+        const attrs = parseTagAttributes(openMatch[1] ?? "");
+        const verdict = normalizeVerdict(attrs.verdict);
+        if (verdict) {
+          currentReview = {
+            verdict,
+            sections: new Map(),
+            inlineComments: [],
+            generalFindings: [],
+          };
+        }
+      }
+      continue;
+    }
+
+    if (activeSection) {
+      const closeRe = new RegExp(`^<\\/${activeSection.tag}>$`, "i");
+      if (closeRe.test(trimmed)) {
+        commitTaggedSection(
+          currentReview,
+          activeSection.tag,
+          activeSection.attrs,
+          activeSection.lines.join("\n"),
+        );
+        activeSection = null;
+      } else {
+        activeSection.lines.push(line);
+      }
+      continue;
+    }
+
+    if (REVIEW_CLOSE_LINE_RE.test(trimmed)) {
+      completed.push(finalizeTaggedReview(currentReview));
+      currentReview = null;
+      continue;
+    }
+
+    const oneLineMatch = STRUCTURAL_ONE_LINE_SECTION_RE.exec(trimmed);
+    if (oneLineMatch) {
+      commitTaggedSection(
+        currentReview,
+        oneLineMatch[1]!.toLowerCase(),
+        parseTagAttributes(oneLineMatch[2] ?? ""),
+        oneLineMatch[3] ?? "",
+      );
+      continue;
+    }
+
+    const sectionOpen = STRUCTURAL_SECTION_TAG_RE.exec(trimmed);
+    if (sectionOpen) {
+      activeSection = {
+        tag: sectionOpen[1]!.toLowerCase(),
+        attrs: parseTagAttributes(sectionOpen[2] ?? ""),
+        lines: [],
+      };
+    }
+  }
+
+  if (currentReview) {
+    if (activeSection) {
+      commitTaggedSection(
+        currentReview,
+        activeSection.tag,
+        activeSection.attrs,
+        activeSection.lines.join("\n"),
+      );
+    }
+    const finalized = finalizeTaggedReview(currentReview);
+    const hasContent =
+      Boolean(finalized.reply) ||
+      Boolean(finalized.summary) ||
+      finalized.inlineComments.length > 0 ||
+      finalized.generalFindings.length > 0 ||
+      finalized.coverage.length > 0;
+    if (hasContent) {
+      completed.push(finalized);
+    }
+  }
+
+  return completed.length > 0 ? completed[completed.length - 1]! : null;
 }
 
 /**
@@ -538,6 +655,8 @@ export function formatReviewForGitHub(options: {
   truncatedFiles: readonly string[];
   binaryOrPatchlessFiles: readonly string[];
   filesPaginationTruncated?: boolean;
+  contextMode?: ReviewContextMode;
+  checkoutFallbackReason?: string | null;
   telemetry?: ReviewTelemetry;
 }): FormattedGitHubReview {
   const {
@@ -550,6 +669,8 @@ export function formatReviewForGitHub(options: {
     truncatedFiles,
     binaryOrPatchlessFiles,
     filesPaginationTruncated,
+    contextMode = "diff-only",
+    checkoutFallbackReason,
     telemetry,
   } = options;
 
@@ -586,8 +707,10 @@ export function formatReviewForGitHub(options: {
 
   lines.push(
     `**${ru ? "Вердикт" : "Verdict"}:** ${verdictLabel}${eventNote} · **HEAD:** \`${headSha}\``,
-    `**${ru ? "Находки" : "Findings"}:** ${severitySummary}`,
   );
+  if (allStructuredFindings.length > 0) {
+    lines.push(`**${ru ? "Находки" : "Findings"}:** ${severitySummary}`);
+  }
 
   if (parsed.fiveAxisSummary.length > 0) {
     lines.push(
@@ -662,7 +785,7 @@ export function formatReviewForGitHub(options: {
     }
   }
 
-  if (parsed.summary) {
+  if (parsed.summary && !isDuplicateSummary(parsed.reply, parsed.summary)) {
     lines.push("", `### ${ru ? "Общие замечания" : "Summary"}`, "", parsed.summary);
   }
 
@@ -691,11 +814,19 @@ export function formatReviewForGitHub(options: {
   }
 
   const coverageItems = [...parsed.coverage];
+  const reportDiffCapTruncation = contextMode !== "local-checkout" && truncatedFiles.length > 0;
+  if (checkoutFallbackReason) {
+    coverageItems.push(
+      ru
+        ? `Fallback в diff-only: ${checkoutFallbackReason}`
+        : `Fell back to diff-only: ${checkoutFallbackReason}`,
+    );
+  }
   if (rulesUsed.length > 0) {
     coverageItems.push(
       ru
-        ? `Применённые правила: ${rulesUsed.join(", ")}`
-        : `Rules applied: ${rulesUsed.join(", ")}`,
+        ? `Правила: ${rulesUsed.join(", ")}`
+        : `Rules: ${rulesUsed.join(", ")}`,
     );
   }
   if (filesPaginationTruncated) {
@@ -705,31 +836,31 @@ export function formatReviewForGitHub(options: {
         : "PR file list hit the pagination cap (only the first 300 files were fetched).",
     );
   }
-  if (truncatedFiles.length > 0) {
+  if (reportDiffCapTruncation) {
     coverageItems.push(
       ru
-        ? `Не полностью проверены из-за лимита диффа: ${truncatedFiles.join(", ")}`
-        : `Truncated/omitted due to diff size cap: ${truncatedFiles.join(", ")}`,
+        ? `Не вошли в лимит диффа (${truncatedFiles.length}): ${formatBoundedFileList(truncatedFiles, 8, ru)}`
+        : `Omitted by diff size cap (${truncatedFiles.length}): ${formatBoundedFileList(truncatedFiles, 8, ru)}`,
     );
   }
   if (binaryOrPatchlessFiles.length > 0) {
     coverageItems.push(
       ru
-        ? `Без текстового патча (бинарные или скрыты GitHub): ${binaryOrPatchlessFiles.join(", ")}`
-        : `No text patch (binary or omitted by GitHub): ${binaryOrPatchlessFiles.join(", ")}`,
+        ? `Без текстового патча (${binaryOrPatchlessFiles.length}): ${formatBoundedFileList(binaryOrPatchlessFiles, 8, ru)}`
+        : `No text patch (${binaryOrPatchlessFiles.length}): ${formatBoundedFileList(binaryOrPatchlessFiles, 8, ru)}`,
     );
   }
   if (validInline.length > 0) {
     coverageItems.push(
       ru
-        ? `Inline-комментариев привязано к строкам диффа: ${validInline.length}`
-        : `Inline comments attached to diff lines: ${validInline.length}`,
+        ? `Inline-комментариев: ${validInline.length}`
+        : `Inline comments attached: ${validInline.length}`,
     );
   }
 
   const coverageSummaryLabel = ru
-    ? `Покрытие (Coverage)${validInline.length > 0 ? ` · inline: ${validInline.length}` : ""}${truncatedFiles.length > 0 ? ` · не влезло в лимит диффа: ${truncatedFiles.length}` : ""}`
-    : `Coverage${validInline.length > 0 ? ` · inline: ${validInline.length}` : ""}${truncatedFiles.length > 0 ? ` · omitted by diff cap: ${truncatedFiles.length}` : ""}`;
+    ? `Покрытие (Coverage)${validInline.length > 0 ? ` · inline: ${validInline.length}` : ""}${reportDiffCapTruncation ? ` · вне лимита диффа: ${truncatedFiles.length}` : ""}`
+    : `Coverage${validInline.length > 0 ? ` · inline: ${validInline.length}` : ""}${reportDiffCapTruncation ? ` · omitted by diff cap: ${truncatedFiles.length}` : ""}`;
 
   lines.push("", "<details>", `<summary>${coverageSummaryLabel}</summary>`, "");
   if (coverageItems.length > 0) {
@@ -738,9 +869,13 @@ export function formatReviewForGitHub(options: {
     }
   } else {
     lines.push(
-      ru
-        ? "- Статический read-only анализ диффа (тесты и код из PR не запускались)."
-        : "- Read-only static diff review (PR code and test suites were not executed).",
+      contextMode === "local-checkout"
+        ? ru
+          ? "- Read-only локальный checkout (код и тесты PR не запускались)."
+          : "- Read-only local checkout (PR code and tests were not executed)."
+        : ru
+          ? "- Read-only анализ диффа (код и тесты PR не запускались)."
+          : "- Read-only static diff review (PR code and tests were not executed).",
     );
   }
   lines.push("", "</details>");
@@ -870,6 +1005,24 @@ function formatSeverityHeading(severity: FindingSeverity, ru: boolean): string {
   }
 }
 
+function isDuplicateSummary(reply: string, summary: string): boolean {
+  const norm = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+  const s = norm(summary);
+  if (!s) return true;
+  const r = norm(reply);
+  if (!r) return false;
+  return r === s || r.includes(s);
+}
+
+function formatBoundedFileList(files: readonly string[], limit: number, ru: boolean): string {
+  if (files.length <= limit) {
+    return files.join(", ");
+  }
+  const shown = files.slice(0, limit).join(", ");
+  const rest = files.length - limit;
+  return ru ? `${shown} … (и ещё ${rest})` : `${shown} … (+${rest} more)`;
+}
+
 function summarizeForTable(body: string): string {
   // Strip fenced code blocks and pick the clean leading headline so table cells never break Markdown.
   const withoutCodeBlocks = body.replace(/```[\s\S]*?```/g, " ").trim();
@@ -879,7 +1032,7 @@ function summarizeForTable(body: string): string {
       .map((l) => l.replace(/^#+\s*/, "").replace(/^[-*•]\s*/, "").trim())
       .find(Boolean) ?? "";
   const cleaned = firstLine.replace(/\s+/g, " ").replace(/`/g, "").replace(/\*\*/g, "").trim();
-  return cleaned.length > 160 ? `${cleaned.slice(0, 157)}...` : cleaned;
+  return cleaned.length > 110 ? `${cleaned.slice(0, 107)}...` : cleaned;
 }
 
 function isValidNextJsonTokenAfterComma(raw: string, commaIdx: number): boolean {

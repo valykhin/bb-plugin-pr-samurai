@@ -180,14 +180,14 @@ export class ReviewRunner {
         this.bb.sdk.hosts?.list?.({ signal }),
       );
       if (!Array.isArray(hosts) || hosts.length === 0) return null;
-      const localName = hostname().trim().toLowerCase();
       const connected = hosts.filter((h) => h.status === "connected");
-      const pool = connected.length > 0 ? connected : hosts;
-      const exact = pool.find((h) => h.name.trim().toLowerCase() === localName);
+      if (connected.length === 0) return null;
+      const localName = hostname().trim().toLowerCase();
+      const exact = connected.find((h) => h.name.trim().toLowerCase() === localName);
       if (exact) return exact.id;
-      // Only fall back when there is a single enrolled host; with multiple hosts, never guess a
-      // remote machine that cannot access the local worktree path.
-      return pool.length === 1 ? (pool[0]?.id ?? null) : null;
+      // Only fall back when this machine is the sole enrolled host and it is connected;
+      // with multiple hosts, never guess a remote machine that cannot open a local worktree.
+      return hosts.length === 1 && connected.length === 1 ? (connected[0]?.id ?? null) : null;
     } catch {
       return null;
     }
@@ -196,9 +196,9 @@ export class ReviewRunner {
   private async resolveProjectId(
     config: ResolvedConfig,
     options: { requireStandard?: boolean; fullRepo?: string; signal?: AbortSignal },
-  ): Promise<{ projectId: string; isPersonal: boolean }> {
+  ): Promise<{ projectId: string; isPersonal: boolean; personalProjectId: string | null }> {
     if (config.projectId) {
-      return { projectId: config.projectId, isPersonal: false };
+      return { projectId: config.projectId, isPersonal: false, personalProjectId: null };
     }
     const projects = await this.bb.sdk.projects.list({
       includePersonal: true,
@@ -221,10 +221,14 @@ export class ReviewRunner {
         : undefined;
       const chosen = matchingRepo ?? standards[0];
       if (chosen) {
-        return { projectId: chosen.id, isPersonal: false };
+        return {
+          projectId: chosen.id,
+          isPersonal: false,
+          personalProjectId: personal?.id ?? null,
+        };
       }
       if (personal) {
-        return { projectId: personal.id, isPersonal: true };
+        return { projectId: personal.id, isPersonal: true, personalProjectId: personal.id };
       }
     }
 
@@ -237,6 +241,7 @@ export class ReviewRunner {
     return {
       projectId: chosen.id,
       isPersonal: (chosen as { kind?: string }).kind === "personal",
+      personalProjectId: personal?.id ?? null,
     };
   }
 
@@ -417,9 +422,12 @@ export class ReviewRunner {
         checkoutFallbackReason,
       });
 
-      const projectId = resolvedProject.projectId;
+      const useUnmanagedWorktree = Boolean(checkout && checkoutHostId);
+      const projectId = useUnmanagedWorktree
+        ? resolvedProject.projectId
+        : (resolvedProject.personalProjectId ?? resolvedProject.projectId);
       const environment: ThreadSpawnArgs["environment"] =
-        checkout && checkoutHostId
+        useUnmanagedWorktree && checkout && checkoutHostId
           ? {
               type: "host",
               hostId: checkoutHostId,
@@ -501,6 +509,8 @@ export class ReviewRunner {
         truncatedFiles: built.truncatedFiles,
         binaryOrPatchlessFiles: built.binaryOrPatchlessFiles,
         filesPaginationTruncated: pr.filesPaginationTruncated,
+        contextMode: effectiveContextMode,
+        checkoutFallbackReason,
         telemetry,
       });
 

@@ -349,16 +349,18 @@ export async function preparePrCheckout(
       if (initRes.exitCode !== 0) {
         throw new Error(`git init --bare failed: ${sanitizeGitOutput(initRes.stderr.trim())}`);
       }
-      // Keep remote URL clean (never store credentials in .git/config).
-      await gitExec(["--git-dir", bareDir, "remote", "add", "origin", remoteUrl], {
-        env: localEnv,
-        signal: options.signal,
-      });
-    } else {
-      await gitExec(["--git-dir", bareDir, "remote", "set-url", "origin", remoteUrl], {
-        env: localEnv,
-        signal: options.signal,
-      });
+    }
+
+    // Set origin URL idempotently (recovers cleanly if an earlier init was interrupted before
+    // configuring origin, and never stores credentials in .git/config).
+    const remoteRes = await gitExec(
+      ["--git-dir", bareDir, "config", "remote.origin.url", remoteUrl],
+      { env: localEnv, signal: options.signal },
+    );
+    if (remoteRes.exitCode !== 0) {
+      throw new Error(
+        `git config remote.origin.url failed: ${sanitizeGitOutput(remoteRes.stderr.trim())}`,
+      );
     }
 
     // Persist hardening settings into bareDir/config so subsequent read-only `git` commands in

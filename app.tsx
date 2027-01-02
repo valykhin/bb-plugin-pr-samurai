@@ -248,8 +248,12 @@ function GitHubConnectionSection() {
   const app = state!.githubApp;
   const isGhCli = state!.authMode === "gh-cli";
   const hasAuth = isGhCli || app.connected;
-  const hasRepos = state!.settings.repositories.trim().length > 0;
-  const hasAuthors = state!.settings.allowedAuthors.trim().length > 0;
+  const hasRepos =
+    state!.settings.repositories.trim().length > 0 &&
+    !state!.pollingIssues.some((issue) => /repositories/i.test(issue));
+  const hasAuthors =
+    state!.settings.allowedAuthors.trim().length > 0 &&
+    !state!.pollingIssues.some((issue) => /allowedAuthors/i.test(issue));
   const isReady = hasAuth && hasRepos && hasAuthors && state!.pollingIssues.length === 0;
 
   const oneClickForm = (
@@ -324,6 +328,13 @@ function GitHubConnectionSection() {
             <li>{hasRepos ? "✓" : "○"} Add repositories</li>
             <li>{hasAuthors ? "✓" : "○"} Add allowed authors</li>
           </ul>
+          {state!.pollingIssues.length > 0 && (
+            <ul className="list-disc space-y-0.5 pl-4 pt-1 text-[11px] text-amber-900/85 dark:text-amber-200/85">
+              {state!.pollingIssues.map((issue) => (
+                <li key={issue}>{issue}</li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 

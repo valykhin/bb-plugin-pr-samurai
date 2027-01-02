@@ -822,4 +822,62 @@ describe("rules loader & prompt builder", () => {
     await checkout.cleanup();
     expect(existsSync(checkout.worktreeDir)).toBe(false);
   });
+
+  it("enforces high-signal concise writing craft, omits **Where:** inside <inline>, and adapts diff-cap guidance for local-checkout", () => {
+    const bigLine = "+export const data = '" + "x".repeat(4000) + "';";
+    const pr: PullRequestContext = {
+      owner: "acme",
+      repo: "app",
+      number: 19,
+      title: "Tighten output",
+      body: "",
+      author: "alice",
+      state: "open",
+      draft: false,
+      isPrivate: false,
+      headSha: "1234567890abcdef1234567890abcdef12345678",
+      baseSha: "0000000000000000000000000000000000000000",
+      baseRef: "main",
+      headRef: "feat/tight",
+      htmlUrl: "https://github.com/acme/app/pull/19",
+      files: [
+        {
+          filename: "src/small.ts",
+          status: "modified",
+          additions: 1,
+          deletions: 0,
+          changes: 1,
+          patch: "@@ -1,1 +1,2 @@\n export const a = 1;\n+export const b = 2;",
+        },
+        {
+          filename: "src/large.ts",
+          status: "added",
+          additions: 3,
+          deletions: 0,
+          changes: 3,
+          patch: ["@@ -0,0 +1,3 @@", bigLine, bigLine, bigLine].join("\n"),
+        },
+      ],
+      issueComments: [],
+      reviewComments: [],
+      reviews: [],
+      repoGuidance: [],
+    };
+    const rules = loadReviewRules({ castframePath: null, files: pr.files, repoGuidance: [] });
+    const built = buildReviewPrompt({
+      pr,
+      config: { personaPreset: "shogun-samurai", customPersonaPrompt: "", maxDiffBytes: 3000 },
+      language: "en",
+      rules,
+      botSlug: "pr-samurai",
+      triggerAuthor: "alice",
+      triggerText: "@pr-samurai check",
+      contextMode: "local-checkout",
+    });
+
+    expect(built.prompt).toContain("## Writing craft (high signal, low word count)");
+    expect(built.prompt).toContain("Do NOT repeat `**Where:**` inside `<inline>`");
+    expect(built.prompt).toContain("do NOT copy inline-budget filenames into `<coverage>`");
+    expect(built.prompt).not.toContain("**Where:** `path:40-42`");
+  });
 });

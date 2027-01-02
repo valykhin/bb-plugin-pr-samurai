@@ -120,6 +120,14 @@ export function buildReviewPrompt(options: {
     "## Persona & communication style",
     effectivePersona,
     "",
+    "## Writing craft (high signal, low word count)",
+    "- **Lead with the defect:** First line of every finding states the concrete bug or broken invariant (<= 12 words), never background narration of what the PR does.",
+    "- **One fact, one home:** Never repeat `<reply>` in `<summary>`, never repeat `<inline>` inside `<finding>` or `<summary>`, and omit `<summary>` completely whenever `<reply>` + findings/earlier comments already carry the message (especially on clean `can_merge` approvals and follow-up rounds).",
+    "- **Short, concrete prose:** Aim for ~15–20 words per sentence. Cut filler, praise padding, meta-narration (\"I checked X and verified Y\"), and recaps of files already visible in the diff.",
+    "- **Sharp finding structure (3 parts):** (1) bold 1-line headline, (2) `**Scenario:**` concrete trigger -> failure / broken rule (1–2 short sentences), (3) `**Fix:**` exact change (add a minimal code block only when non-obvious). Do NOT repeat `**Where:**` inside `<inline>` — GitHub already anchors inline comments to `path:line`.",
+    "- **Filter before emitting:** Every finding must pass a concrete \"so what?\" test (real broken output, lost data, security/isolation flaw, crash, or contract mismatch). Report a shared root cause once at its primary line and mention other call sites in one short clause.",
+    "- **Compact lists & tables:** `<five-axis>` takeaway <= 15 words; `<earlier-comments>` note <= 15 words (1 line per item); `<missing-tests>` and `<recommendations>` 1 crisp line each; `<coverage>` 2–4 short bullets summarizing scope by module/area and what was NOT run — never list dozens of individual filenames.",
+    "",
   ];
 
   if (rules.castframeRules.length > 0) {
@@ -248,26 +256,45 @@ export function buildReviewPrompt(options: {
       );
     }
     if (truncatedFiles.length > 0) {
-      sections.push(
-        `- Files omitted or truncated due to diff size budget (${config.maxDiffBytes} bytes): ${truncatedFiles.join(", ")}`,
-      );
+      if (contextMode === "local-checkout") {
+        sections.push(
+          `- The pre-rendered inline diff above omitted ${truncatedFiles.length} file(s) due to prompt size budget (${config.maxDiffBytes} bytes), but you have the full local checkout on disk — inspect relevant files locally and do NOT copy inline-budget filenames into \`<coverage>\` unless you left them uninspected.`,
+        );
+      } else {
+        const preview =
+          truncatedFiles.length > 20
+            ? `${truncatedFiles.slice(0, 20).join(", ")} (+${truncatedFiles.length - 20} more)`
+            : truncatedFiles.join(", ");
+        sections.push(
+          `- Files omitted or truncated due to diff size budget (${config.maxDiffBytes} bytes): ${preview}`,
+        );
+      }
     }
     if (binaryOrPatchlessFiles.length > 0) {
+      const preview =
+        binaryOrPatchlessFiles.length > 20
+          ? `${binaryOrPatchlessFiles.slice(0, 20).join(", ")} (+${binaryOrPatchlessFiles.length - 20} more)`
+          : binaryOrPatchlessFiles.join(", ");
       sections.push(
-        `- Files with no text patch (binary or GitHub-omitted patch): ${binaryOrPatchlessFiles.join(", ")}`,
+        `- Files with no text patch (binary or GitHub-omitted patch): ${preview}`,
       );
     }
-    sections.push("Mention these explicitly in your `<coverage>` section.", "");
+    sections.push(
+      contextMode === "local-checkout"
+        ? "Summarize any genuinely unchecked areas concisely by module/count in `<coverage>`."
+        : "Summarize omitted scope concisely by count/area in `<coverage>` (no need to paste long filename lists).",
+      "",
+    );
   }
 
   const templateLines: string[] = [
     '<review verdict="can_merge | needs_changes | blocked">',
     "<reply>",
-    "@<requester> Brief Bushido simile assessment + direct response to their comment or focus.",
+    "@<requester> 1–2 crisp sentences (~35–45 words): Bushido comparison + direct answer.",
     "</reply>",
     "",
+    "<!-- Omit <summary> unless a cross-cutting note does not fit <reply> or findings. -->",
     "<summary>",
-    "Optional concise overall note (omit empty section if reply + findings cover everything).",
     "</summary>",
   ];
 
@@ -275,7 +302,7 @@ export function buildReviewPrompt(options: {
     templateLines.push(
       "",
       "<five-axis>",
-      "- 1. Architecture & boundaries | ok | One concise evidence-backed takeaway.",
+      "- 1. Architecture & boundaries | ok | One concise evidence-backed clause (<= 15 words).",
       "- 2. Code reuse | ok | ...",
       "- 3. KISS / Anti-overengineering | ok | ...",
       "- 4. Best practices | ok | ...",
@@ -286,18 +313,20 @@ export function buildReviewPrompt(options: {
 
   templateLines.push(
     "",
-    `<!-- Repeat <inline> for each line-specific finding (omit if none). Write plain GitHub Markdown inside — no escaping needed! -->`,
+    `<!-- Repeat <inline> for each line-specific finding (omit if none; omit **Where:** since GitHub anchors to path:line). -->`,
     `<inline path="${isDocsOnlyPr ? "docs/guide.md" : "relative/path/from/diff.ts"}" line="42" start-line="40" side="RIGHT" severity="blocking | limited | cosmetic | question">`,
-    "Concise finding title on first line.",
+    "**Concise defect headline (<= 12 words).**",
     "",
-    "**Where:** `path:40-42`",
-    "**Scenario:** Concrete failure steps.",
-    "**Fix:** Clear actionable fix.",
+    "**Scenario:** Concrete trigger -> failure or violated rule.",
+    "**Fix:** Exact change needed (minimal snippet only if non-obvious).",
     "</inline>",
     "",
     `<!-- Repeat <finding> only for cross-file or non-line findings (do NOT duplicate <inline>; omit if none). -->`,
     `<finding area="${isDocsOnlyPr ? "docs/spec.md" : "Architecture"}" severity="blocking | limited | cosmetic | question">`,
-    "Cross-file finding with scenario and fix.",
+    "**Concise cross-file defect headline.**",
+    "",
+    "**Scenario:** Concrete trigger -> failure.",
+    "**Fix:** Exact change needed.",
     "</finding>",
   );
 
@@ -305,7 +334,7 @@ export function buildReviewPrompt(options: {
     templateLines.push(
       "",
       "<missing-tests>",
-      "- Optional concrete missing test for a blocking/limited finding or new PR behavior (omit if none).",
+      "- `tests/file`: exact behavior to assert for a blocking/limited finding or new PR behavior (omit if none).",
       "</missing-tests>",
     );
   }
@@ -313,7 +342,7 @@ export function buildReviewPrompt(options: {
   templateLines.push(
     "",
     "<recommendations>",
-    "- [this PR] | [separate task] | [via ADR] Optional non-blocking suggestion (omit if none).",
+    "- [this PR] | [separate task] | [via ADR] One-line non-blocking suggestion (omit if none).",
     "</recommendations>",
   );
 
@@ -321,7 +350,7 @@ export function buildReviewPrompt(options: {
     templateLines.push(
       "",
       "<earlier-comments>",
-      "- file:line or short item | resolved | Optional brief verification note",
+      "- file:line or short item | resolved | Short 1-clause proof (<= 15 words)",
       "</earlier-comments>",
     );
   }
@@ -329,12 +358,12 @@ export function buildReviewPrompt(options: {
   templateLines.push(
     "",
     "<coverage>",
-    "- What was checked (files, rules, read-only git checks)",
-    "- What was not checked (e.g. tests not executed, truncated/binary files)",
+    "- Checked: modules/areas inspected (concise, no long file dumps)",
+    "- Not checked: e.g. tests not executed (read-only)",
     "</coverage>",
     "",
     "<questions>",
-    "- Optional open questions for the author (omit if none)",
+    "- Optional open question for the author (omit if none)",
     "</questions>",
     "</review>",
   );
@@ -347,11 +376,12 @@ export function buildReviewPrompt(options: {
     "",
     "Rules for the review tags:",
     "- `verdict`: `blocked` if any `blocking` finding; `needs_changes` if any `limited` finding or missing critical test; `can_merge` if only `cosmetic`, `question`, or zero findings remain.",
-    "- `<reply>`: address the requester by `@handle`, open with a concise Bushido comparison assessing the PR's craft/readiness (no parenthetical term explanations), and directly answer their trigger request.",
-    "- `<five-axis>`: on initial code/mixed reviews, include all 5 axes in order using `- Axis | state | takeaway` (`state`: `ok`, `findings`, `recommendations`, `findings + recommendations`, `not applicable`, or `not checked`) in the target review language; omit on docs-only PRs and follow-up rounds unless requested.",
-    "- `<inline>`: `path` MUST match a file path from the diff exactly; `line` is the exact `R<n>`/`L<n>` line number; omit `start-line` for single-line comments (if set, `start-line < line` in the same hunk).",
-    "- `<earlier-comments>`: on follow-up rounds, one bullet per earlier finding using `- item | resolved | note` (`resolved`, `still open`, or `answered`).",
-    "- Keep findings focused, concrete, and high-signal (zero duplicate entries and zero style nitpicks).",
+    "- `<reply>`: address the requester by `@handle` in 1–2 crisp sentences (~35–45 words max) — Bushido comparison + direct answer (no parenthetical term glosses, no file-list recap).",
+    "- `<summary>`: omit when `<reply>` + findings/earlier comments already cover the verdict; never repeat `<reply>`.",
+    "- `<five-axis>`: on initial code/mixed reviews, include all 5 axes in order using `- Axis | state | takeaway` (`state`: `ok`, `findings`, `recommendations`, `findings + recommendations`, `not applicable`, or `not checked`) with takeaways <= 15 words in the target review language; omit on docs-only PRs and follow-up rounds unless requested.",
+    "- `<inline>`: `path` MUST match a file path from the diff exactly; `line` is the exact `R<n>`/`L<n>` line number; omit `start-line` for single-line comments (if set, `start-line < line` in the same hunk); omit `**Where:**` because GitHub anchors it to the line.",
+    "- `<earlier-comments>`: on follow-up rounds, 1 terse line per earlier finding using `- item | resolved | short proof` (`resolved`, `still open`, or `answered`).",
+    "- Keep findings focused, concrete, and high-signal (zero duplicate entries, zero style nitpicks, minimal word count).",
   );
 
   return {

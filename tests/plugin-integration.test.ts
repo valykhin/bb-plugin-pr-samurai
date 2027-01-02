@@ -647,4 +647,98 @@ describe("bb plugin integration", () => {
 
     await harness.lifecycle.dispose();
   });
+
+  it("refuses remote or disconnected BB hosts for local-checkout and spawns diff-only fallback inside Personal project", async () => {
+    const headSha = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+    const pr: PullRequestContext = {
+      owner: "acme",
+      repo: "app",
+      number: 77,
+      title: "Check host fallback",
+      body: "",
+      author: "alice",
+      state: "open",
+      draft: false,
+      isPrivate: true,
+      headSha,
+      baseSha: "0000000000000000000000000000000000000000",
+      baseRef: "main",
+      headRef: "feat/host",
+      htmlUrl: "https://github.com/acme/app/pull/77",
+      files: [],
+      issueComments: [],
+      reviewComments: [],
+      reviews: [],
+      repoGuidance: [],
+    };
+
+    const runWithHosts = async (hosts: Array<{ id: string; name: string; status: string }>) => {
+      let prepareCalled = false;
+      const { bb, harness } = createFakePluginHost({
+        pluginId: "pr-samurai",
+        sdk: {
+          hosts: { list: async () => hosts as never },
+          projects: {
+            list: async () => [
+              { id: "proj_standard", name: "Repo", kind: "standard" } as never,
+              { id: "proj_personal", name: "Personal", kind: "personal" } as never,
+            ],
+          },
+          threads: {
+            spawn: async () => makeThreadResponse({ id: "thr_fallback" }),
+            wait: async () => ({
+              matched: true,
+              target: { kind: "status", status: "idle" },
+              threadId: "thr_fallback",
+              thread: makeThreadResponse({ id: "thr_fallback", status: "idle" }),
+            }),
+            output: async () => ({
+              output: '<review verdict="can_merge">\n<reply>\n@alice Clean.\n</reply>\n</review>',
+            }),
+            archive: async () => ({ archivedThreadIds: ["thr_fallback"] } as never),
+            stop: async () => ({ ok: true }),
+          },
+        },
+      });
+      await createPlugin({
+        createClient: () => makeMockGitHubClient(pr, [], { mode: "gh-cli", botSlug: "alice" }),
+        prepareCheckout: async () => {
+          prepareCalled = true;
+          throw new Error("should not run");
+        },
+      })(bb);
+      await harness.behavior.callRpc("saveSettings", {
+        authMode: "gh-cli",
+        repositories: "acme",
+        allowedAuthors: "alice",
+        reviewContextMode: "local-checkout",
+      });
+      const res = await harness.behavior.runCli(["review", "acme/app#77", "--dry-run", "--json"]);
+      const spawnArg = harness.inspection.sdk.callsTo("threads.spawn")[0]![0] as Record<string, unknown>;
+      await harness.lifecycle.dispose();
+      return { res, spawnArg, prepareCalled };
+    };
+
+    // Case 1: disconnected local + connected remote (different hostname) -> must NOT pick remote
+    const multiHost = await runWithHosts([
+      { id: "host_offline_local", name: "offline-workstation", status: "disconnected" },
+      { id: "host_remote_srv", name: "remote-build-server-999", status: "connected" },
+    ]);
+    expect(multiHost.res.exitCode).toBe(0);
+    expect(multiHost.prepareCalled).toBe(false);
+    expect(multiHost.spawnArg.projectId).toBe("proj_personal");
+    expect(multiHost.spawnArg.environment).toEqual({ type: "project-default" });
+    expect(JSON.parse(multiHost.res.stdout).bodyPreview).toContain(
+      "No connected local BB host available",
+    );
+
+    // Case 2: single host but disconnected -> must NOT pick disconnected host
+    const allOffline = await runWithHosts([
+      { id: "host_only_offline", name: "local", status: "disconnected" },
+    ]);
+    expect(allOffline.res.exitCode).toBe(0);
+    expect(allOffline.prepareCalled).toBe(false);
+    expect(allOffline.spawnArg.projectId).toBe("proj_personal");
+    expect(allOffline.spawnArg.environment).toEqual({ type: "project-default" });
+  });
 });
