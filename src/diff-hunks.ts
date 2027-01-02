@@ -127,7 +127,10 @@ export function annotatePatchWithLineNumbers(patch: string): string {
   return out.join("\n");
 }
 
-function resolveFileEntry(diffLineMap: DiffLineMap, candidatePath: string): FileDiffLineMap | undefined {
+function resolveFileEntry(
+  diffLineMap: DiffLineMap,
+  candidatePath: string,
+): FileDiffLineMap | undefined {
   const normalized = normalizeDiffPath(candidatePath);
   const direct = diffLineMap.get(normalized);
   if (direct) return direct;

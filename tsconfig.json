@@ -13,5 +13,5 @@
     "exactOptionalPropertyTypes": false,
     "allowImportingTsExtensions": true
   },
-  "include": ["server.ts", "app.tsx", "contract.ts", "src/**/*.ts", "tests/**/*.ts", "vitest.config.ts"]
+  "include": ["server.ts", "app.tsx", "contract.ts", "src/**/*.ts", "eval/**/*.ts", "tests/**/*.ts", "vitest.config.ts"]
 }

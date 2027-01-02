@@ -122,7 +122,7 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function matchesMentionHandle(text: string, handle: string): boolean {
+export function matchesMentionHandle(text: string, handle: string): boolean {
   const escaped = escapeRegExp(handle);
   const mentionRe = new RegExp(
     `(?:^|[^A-Za-z0-9_-])@${escaped}(?:\\[bot\\])?(?![A-Za-z0-9_-])`,

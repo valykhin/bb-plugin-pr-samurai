@@ -36,6 +36,7 @@
   "scripts": {
     "build": "bb plugin build",
     "typecheck": "tsc -p .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "eval:replay": "node --experimental-strip-types eval/replay-runner.ts"
   }
 }
