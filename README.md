@@ -117,12 +117,12 @@ Use a personal GitHub App so reviews post as `pr-samurai[bot]` (or your custom a
 
 ### Option A — 1-click setup inside BB Settings (recommended)
 
-Open **bb → Settings → Installed plugins → PR Samurai → 1. GitHub Connection** and click **Connect GitHub App (1-click)**:
+Open **bb → Settings → Installed plugins → PR Samurai → 1. Connect GitHub** and click **Connect GitHub App (1-click)**:
 
 1. GitHub opens with minimal permissions (`Contents: read`, `Issues: write`, `Pull requests: write`) and `Webhook: off` pre-filled.
 2. Confirm creation — GitHub redirects straight back to bb (`/api/v1/plugins/pr-samurai/http/github-app/callback`) with **no extra port or tunnel required**.
-3. PR Samurai saves the `.pem` key (`0600` under `~/.bb/secrets/`), connects the app automatically, pre-fills your GitHub handle in **2. Repositories & Polling**, and gives you an **Install / Manage Repos** link.
-4. Click **Test Connection**, optionally pick a voice/Castframe version in **3. Review Style & Rules**, and choose your preferred harness & model in **4. Reviewer Harness & Model**.
+3. PR Samurai saves the `.pem` key (`0600` under `~/.bb/secrets/`), connects the app automatically, pre-fills your GitHub handle in **2. Watch Repositories**, and gives you an **Install / Manage Repos** link.
+4. Click **Test Connection**, optionally pick a voice/language in **3. Review Style**, and configure checkout depth, harness/model, or Castframe rules in **4. Engine & Advanced**.
 
 *(Prefer CLI? Run `bb pr-samurai setup-app --name my-pr-samurai` for the same manifest flow from a terminal.)*
 
@@ -138,7 +138,7 @@ Open **bb → Settings → Installed plugins → PR Samurai → 1. GitHub Connec
 4. **Generate a Private Key:** copy the numeric **App ID**, click **Generate a private key**, and save the `.pem` file outside any git repo (for example `~/.config/bb-plugin-pr-samurai/app.pem`).
 5. **Install the App:** click **Install App** and install it on your user account or organization (all repositories or selected repositories).
 
-Configure and enable polling in **bb → Settings → Installed plugins → PR Samurai** (paste App ID + `.pem` path under **1. GitHub Connection → Manual GitHub App credentials**) or via CLI:
+Configure and enable polling in **bb → Settings → Installed plugins → PR Samurai** (paste App ID + `.pem` path under **1. Connect GitHub → Manual GitHub App credentials**) or via CLI:
 
 ```bash
 bb pr-samurai config --set authMode=github-app
@@ -198,10 +198,10 @@ bb pr-samurai config --set pollingEnabled=true
 
 | Section / Setting | Default | Notes |
 |---|---|---|
-| **1. GitHub Connection** (`authMode`) | `github-app` | Segmented toggle (`GitHub App` / `gh CLI fallback`), 1-click GitHub App setup, Install/Manage link, live **Test Connection**, and collapsible manual App ID / `.pem` credentials. |
-| **2. Repositories & Polling** (`repositories`, `allowedAuthors`, `pollingEnabled`, `pollIntervalMinutes`, `reviewOnOpen`, `triggerPatterns`) | `pollingEnabled=true`, `2 min`, `@pr-samurai` / `@bot` | Unified repo list (`owner`, `owner/repo`, `-owner/repo`), fail-closed `allowedAuthors`, background polling interval (`1`–`60` min), optional auto-review on open PRs, and collapsible trigger patterns. |
-| **3. Review Style & Rules** (`personaPreset`, `reviewLanguage`, `reviewContextMode`, `castframePath`, `customPersonaPrompt`) | `shogun-samurai`, `auto`, `local-checkout`, `""` | Voice preset, reply language, context mode (`local-checkout` detached read-only worktree or `diff-only`), optional Castframe version (`v0.58.0`, `main`, `owner/repo@ref`) or local path, and extra style instructions. |
-| **4. Reviewer Harness & Model** | BB default | Dropdowns for installed BB agent harness, model, and reasoning level used for hidden review threads. |
+| **1. Connect GitHub** (`authMode`) | `github-app` | Honest readiness checklist, segmented toggle (`GitHub App` / `gh CLI fallback`), 1-click GitHub App setup (auto-folds once connected), Install/Manage link, live **Test Connection**, and collapsible manual credentials & confirmed disconnect. |
+| **2. Watch Repositories** (`repositories`, `allowedAuthors`, `pollingEnabled`, `pollIntervalMinutes`, `reviewOnOpen`, `triggerPatterns`) | `pollingEnabled=true`, `2 min`, `@pr-samurai` / `@bot` | Unified repo list (`owner`, `owner/repo`, `-owner/repo`), fail-closed allowed authors (auto-trimmed), background polling interval (`1`–`60` min), optional auto-review on open PRs, and collapsible trigger phrases. |
+| **3. Review Style** (`personaPreset`, `reviewLanguage`, `customPersonaPrompt`) | `shogun-samurai`, `auto`, `""` | Segmented pickers for voice (`Shogun Samurai`, `Calm Sensei`, `Neutral Engineer`, `Custom`) and reply language (`Auto`, `English`, `Russian`), plus collapsible extra instructions. |
+| **4. Engine & Advanced** (`reviewContextMode`, `castframePath`, Harness/Model/Reasoning) | `local-checkout`, BB default | Segmented control for code inspection depth (`Full repo checkout` vs `Diff only`), installed BB harness/model/reasoning dropdowns, collapsible Castframe version/path, and **Reset to defaults**. |
 
 ---
 
@@ -213,7 +213,7 @@ bb plugin remove pr-samurai   # uninstall (removes secrets/ and files/)
 bb plugin logs pr-samurai -n 50
 ```
 
-- **Polling reports `allowedAuthors is empty`:** configure at least one GitHub username (`bb pr-samurai config --set allowedAuthors=your-login` or in **2. Repositories & Polling**).
+- **Polling reports `allowedAuthors is empty`:** configure at least one GitHub username (`bb pr-samurai config --set allowedAuthors=your-login` or in **2. Watch Repositories**).
 - **Inline comments moved to summary:** PR Samurai strictly validates every line against GitHub diff hunks (and retries on HTTP `422`), relocating out-of-hunk comments into the review body so reviews never fail silently.
 
 ## Brand & Development
