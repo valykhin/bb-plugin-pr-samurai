@@ -264,7 +264,7 @@ export interface ReviewRunRecord {
   verdict: ReviewVerdict | null;
   event: GitHubReviewEvent | null;
   inlineCount: number;
-  status: "running" | "completed" | "failed" | "dry-run";
+  status: "queued" | "running" | "completed" | "failed" | "dry-run";
   threadId: string | null;
   startedAt: string;
   finishedAt: string | null;

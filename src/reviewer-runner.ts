@@ -43,8 +43,12 @@ export interface ReviewExecutionOptions {
   isManualCli?: boolean;
   /** True when the caller already atomically claimed the PR in ReviewStateStore. */
   preClaimed?: boolean;
+  /** When true, attach to an already in-flight review for the same PR instead of launching a duplicate. */
+  reuseInFlight?: boolean;
   commentIds?: readonly string[];
   dedupKey?: string;
+  /** When set (poll triggers), place a best-effort 👀 reaction after activeRuns registration. */
+  acknowledgeTriggerKind?: "comments" | "pr-open";
   expectedHeadSha?: string;
   prUpdatedAt?: string;
   triggerAuthor?: string;
@@ -60,6 +64,7 @@ export interface ReviewExecutionOptions {
 }
 
 export interface ReviewExecutionResult {
+  reviewId: string;
   repo: string;
   prNumber: number;
   headSha: string;
@@ -71,6 +76,25 @@ export interface ReviewExecutionResult {
   threadId: string;
   dryRun: boolean;
   bodyPreview?: string;
+}
+
+export interface AsyncReviewHandle {
+  reviewId: string;
+  status: "queued" | "running";
+  threadId: string | null;
+  pr: string;
+  headSha: string;
+  reused: boolean;
+}
+
+interface ActiveReviewEntry {
+  reviewId: string;
+  pr: string;
+  headSha: string;
+  status: "queued" | "running";
+  threadId: string | null;
+  readyPromise: Promise<Omit<AsyncReviewHandle, "reused">>;
+  completionPromise: Promise<ReviewExecutionResult>;
 }
 
 export class ReviewSkippedError extends Error {
@@ -91,49 +115,79 @@ interface SettlementSlot {
 const MAX_RECENT_UNMATCHED_SETTLEMENTS = 64;
 const RECENT_SETTLEMENT_TTL_MS = 30_000;
 
+interface GateWaiter {
+  signal?: AbortSignal;
+  grant: (release: () => void) => void;
+}
+
 class ConcurrencyGate {
   private active = 0;
-  private readonly waiters: Array<() => void> = [];
+  private readonly waiters: GateWaiter[] = [];
 
   get activeCount(): number {
     return this.active;
   }
 
-  async acquire(limit: number, signal?: AbortSignal): Promise<() => void> {
-    while (this.active >= limit) {
-      if (signal?.aborted) {
-        throw new Error("Review aborted while waiting for a concurrency slot.");
-      }
-      await new Promise<void>((resolveWait, rejectWait) => {
-        const onSlot = () => {
-          signal?.removeEventListener("abort", onAbort);
-          resolveWait();
-        };
-        const onAbort = () => {
-          const idx = this.waiters.indexOf(onSlot);
-          if (idx !== -1) this.waiters.splice(idx, 1);
-          rejectWait(new Error("Review aborted while waiting for a concurrency slot."));
-        };
-        this.waiters.push(onSlot);
-        signal?.addEventListener("abort", onAbort, { once: true });
-      });
-    }
-
-    this.active += 1;
+  private createRelease(): () => void {
     let released = false;
     return () => {
       if (released) return;
       released = true;
+      while (this.waiters.length > 0) {
+        const next = this.waiters.shift()!;
+        if (next.signal?.aborted) {
+          continue;
+        }
+        // Transfer slot ownership directly in strict FIFO order (no barging).
+        next.grant(this.createRelease());
+        return;
+      }
       this.active = Math.max(0, this.active - 1);
-      const next = this.waiters.shift();
-      next?.();
     };
+  }
+
+  /** Synchronously acquire a slot only when free and no earlier waiter is queued. */
+  tryAcquire(limit: number): (() => void) | null {
+    if (this.active >= limit || this.waiters.length > 0) return null;
+    this.active += 1;
+    return this.createRelease();
+  }
+
+  async acquire(limit: number, signal?: AbortSignal): Promise<() => void> {
+    if (signal?.aborted) {
+      throw new Error("Review aborted while waiting for a concurrency slot.");
+    }
+    const immediate = this.tryAcquire(limit);
+    if (immediate) return immediate;
+
+    return await new Promise<() => void>((resolveWait, rejectWait) => {
+      const waiter: GateWaiter = {
+        signal,
+        grant: (release) => {
+          signal?.removeEventListener("abort", onAbort);
+          if (signal?.aborted) {
+            release();
+            rejectWait(new Error("Review aborted while waiting for a concurrency slot."));
+            return;
+          }
+          resolveWait(release);
+        },
+      };
+      const onAbort = () => {
+        const idx = this.waiters.indexOf(waiter);
+        if (idx !== -1) this.waiters.splice(idx, 1);
+        rejectWait(new Error("Review aborted while waiting for a concurrency slot."));
+      };
+      this.waiters.push(waiter);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
   }
 }
 
 export class ReviewRunner {
   private readonly concurrency = new ConcurrencyGate();
   private readonly settlements = new Map<string, SettlementSlot>();
+  private readonly activeRuns = new Map<string, ActiveReviewEntry>();
   private readonly recentUnmatchedSettlements = new Map<
     string,
     { notice: ThreadSettlementNotice; atMs: number }
@@ -149,6 +203,32 @@ export class ReviewRunner {
 
   get activeReviews(): number {
     return this.concurrency.activeCount;
+  }
+
+  hasActiveReview(owner: string, repo: string, pullNumber: number, dryRun = false): boolean {
+    return this.activeRuns.has(this.makeRunKey(owner, repo, pullNumber, dryRun));
+  }
+
+  /** Wait up to `timeoutMs` for in-flight reviews to finish cleanup after dispose abort. */
+  async drainActiveReviews(timeoutMs = 5_000): Promise<void> {
+    const pending = Array.from(this.activeRuns.values()).map((entry) => entry.completionPromise);
+    if (pending.length === 0) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      await Promise.race([
+        Promise.allSettled(pending),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  private makeRunKey(owner: string, repo: string, pullNumber: number, dryRun: boolean): string {
+    return `${owner.toLowerCase()}/${repo.toLowerCase()}#${pullNumber}${dryRun ? ":dry-run" : ""}`;
   }
 
   /** Called by server.ts when `experimental_thread.settled` fires. */
@@ -245,43 +325,151 @@ export class ReviewRunner {
     };
   }
 
+  /**
+   * Launch (or attach to an already in-flight) PR review asynchronously and return immediately
+   * once PR HEAD metadata is resolved and the run is queued or running.
+   */
+  async startReviewAsync(options: ReviewExecutionOptions): Promise<AsyncReviewHandle> {
+    const { entry, reused } = this.launchReview({ ...options, reuseInFlight: true });
+    // Prevent unhandled rejection if the background run fails after returning the async handle.
+    entry.completionPromise.catch(() => {});
+    const ready = await entry.readyPromise;
+    return {
+      reviewId: entry.reviewId,
+      status: entry.status,
+      threadId: entry.threadId,
+      pr: ready.pr,
+      headSha: entry.headSha || ready.headSha,
+      reused,
+    };
+  }
+
   async reviewPullRequest(options: ReviewExecutionOptions): Promise<ReviewExecutionResult> {
+    const { entry } = this.launchReview(options);
+    return entry.completionPromise;
+  }
+
+  private launchReview(options: ReviewExecutionOptions): {
+    entry: ActiveReviewEntry;
+    reused: boolean;
+  } {
+    const dryRun = Boolean(options.dryRun);
+    const runKey = this.makeRunKey(options.owner, options.repo, options.pullNumber, dryRun);
+    if (options.reuseInFlight) {
+      const existing = this.activeRuns.get(runKey);
+      if (existing) {
+        return { entry: existing, reused: true };
+      }
+    }
+
+    const runId = `rev_${Date.now().toString(36)}_${randomBytes(3).toString("hex")}`;
+    const pr = `${options.owner}/${options.repo}#${options.pullNumber}`;
+    let resolveReady!: (value: Omit<AsyncReviewHandle, "reused">) => void;
+    let rejectReady!: (reason: unknown) => void;
+    const readyPromise = new Promise<Omit<AsyncReviewHandle, "reused">>((res, rej) => {
+      resolveReady = res;
+      rejectReady = rej;
+    });
+    // Avoid unhandled rejection when a caller only awaits `completionPromise` (sync mode).
+    readyPromise.catch(() => {});
+
+    const entry: ActiveReviewEntry = {
+      reviewId: runId,
+      pr,
+      headSha: options.expectedHeadSha ?? "",
+      status: "queued",
+      threadId: null,
+      readyPromise,
+      completionPromise: Promise.resolve() as unknown as Promise<ReviewExecutionResult>,
+    };
+
+    const registeredInMap = !this.activeRuns.has(runKey);
+    if (registeredInMap) {
+      this.activeRuns.set(runKey, entry);
+    }
+
+    entry.completionPromise = this.executeReview({
+      options,
+      runId,
+      entry,
+      runKey,
+      registeredInMap,
+      resolveReady,
+      rejectReady,
+    });
+
+    return { entry, reused: false };
+  }
+
+  private async executeReview(ctx: {
+    options: ReviewExecutionOptions;
+    runId: string;
+    entry: ActiveReviewEntry;
+    runKey: string;
+    registeredInMap: boolean;
+    resolveReady: (value: Omit<AsyncReviewHandle, "reused">) => void;
+    rejectReady: (reason: unknown) => void;
+  }): Promise<ReviewExecutionResult> {
+    const { options, runId, entry, runKey, registeredInMap, resolveReady, rejectReady } = ctx;
     const { owner, repo, pullNumber, config, github } = options;
     const fullRepo = `${owner}/${repo}`;
+    const prLabel = `${fullRepo}#${pullNumber}`;
     const dryRun = Boolean(options.dryRun);
     const commentIds = options.commentIds ?? [];
     const dedupKey = options.dedupKey ?? `manual:${Date.now()}:${randomBytes(4).toString("hex")}`;
     const managesClaim = !dryRun && !options.isManualCli;
-
-    if (managesClaim && !options.preClaimed) {
-      const claim = await this.store.tryClaimReview({
-        owner,
-        repo,
-        pullNumber,
-        dedupKey,
-        headSha: options.expectedHeadSha,
-        commentIds,
-        staleLockMs: config.reviewTimeoutSeconds * 1000,
-      });
-      if (!claim.claimed) {
-        throw new ReviewSkippedError(
-          claim.reason,
-          `Skipped ${fullRepo}#${pullNumber}: ${claim.reason}`,
-        );
-      }
-    }
+    let readySettled = false;
+    const markReady = (handle: Omit<AsyncReviewHandle, "reused">) => {
+      if (readySettled) return;
+      readySettled = true;
+      resolveReady(handle);
+    };
+    const failReady = (err: unknown) => {
+      if (readySettled) return;
+      readySettled = true;
+      rejectReady(err);
+    };
 
     let releaseSlot: (() => void) | null = null;
-    const runId = `rev_${Date.now().toString(36)}_${randomBytes(3).toString("hex")}`;
     const startedAt = new Date().toISOString();
     let headSha = options.expectedHeadSha ?? "";
     let threadId: string | null = null;
     let checkout: PreparedPrCheckout | null = null;
     let succeeded = false;
     let finalVerdict: ReviewVerdict | null = null;
+    let claimAcquired = Boolean(managesClaim && options.preClaimed);
 
     try {
-      releaseSlot = await this.concurrency.acquire(config.maxConcurrency, options.signal);
+      if (managesClaim && !options.preClaimed) {
+        const claim = await this.store.tryClaimReview({
+          owner,
+          repo,
+          pullNumber,
+          dedupKey,
+          headSha: options.expectedHeadSha,
+          commentIds,
+          staleLockMs: config.reviewTimeoutSeconds * 1000,
+        });
+        if (!claim.claimed) {
+          throw new ReviewSkippedError(
+            claim.reason,
+            `Skipped ${prLabel}: ${claim.reason}`,
+          );
+        }
+        claimAcquired = true;
+      }
+
+      if (options.acknowledgeTriggerKind) {
+        await this.acknowledgeTriggerWithEyes(
+          github,
+          owner,
+          repo,
+          pullNumber,
+          commentIds,
+          options.acknowledgeTriggerKind,
+          options.signal,
+        );
+      }
 
       const [rawPr, botSlug, actorLogin, existingPrState] = await Promise.all([
         options.prefetchedContext
@@ -295,6 +483,61 @@ export class ReviewRunner {
           : Promise.resolve(undefined),
         this.store.getPrState(owner, repo, pullNumber),
       ]);
+
+      if (options.signal?.aborted) {
+        throw new Error("Review aborted before starting.");
+      }
+
+      headSha = rawPr.headSha;
+      entry.headSha = headSha;
+      const triggerAuthor = options.triggerAuthor ?? rawPr.author;
+
+      // Synchronously claim a free concurrency slot if available so `queued` vs `running`
+      // is exact with zero TOCTOU race before resolving the `--async` handle.
+      releaseSlot = this.concurrency.tryAcquire(config.maxConcurrency);
+      entry.status = releaseSlot ? "running" : "queued";
+
+      await this.store.upsertRunRecord({
+        id: runId,
+        repo: fullRepo,
+        prNumber: pullNumber,
+        headSha,
+        trigger: triggerAuthor,
+        verdict: null,
+        event: null,
+        inlineCount: 0,
+        status: entry.status,
+        threadId: null,
+        startedAt,
+        finishedAt: null,
+      });
+
+      markReady({
+        reviewId: runId,
+        status: entry.status,
+        threadId: null,
+        pr: prLabel,
+        headSha,
+      });
+
+      if (!releaseSlot) {
+        releaseSlot = await this.concurrency.acquire(config.maxConcurrency, options.signal);
+        entry.status = "running";
+        await this.store.upsertRunRecord({
+          id: runId,
+          repo: fullRepo,
+          prNumber: pullNumber,
+          headSha,
+          trigger: triggerAuthor,
+          verdict: null,
+          event: null,
+          inlineCount: 0,
+          status: "running",
+          threadId: null,
+          startedAt,
+          finishedAt: null,
+        });
+      }
 
       // On follow-up rounds where new commits arrived since our last review, fetch the read-only
       // incremental comparison (`lastReviewedSha...headSha`) so new fixes are never truncated away.
@@ -375,7 +618,6 @@ export class ReviewRunner {
         }
       }
 
-      const triggerAuthor = options.triggerAuthor ?? pr.author;
       const triggerText = options.triggerText ?? `Review pull request #${pr.number}`;
       const languagePrimary = [options.languageSampleText ?? "", options.focusNote ?? ""]
         .filter((part) => part.trim().length > 0)
@@ -383,21 +625,6 @@ export class ReviewRunner {
       const language =
         options.languageOverride ??
         resolveReviewLanguage(config.reviewLanguage, languagePrimary, `${pr.title}\n${pr.body}`);
-
-      await this.store.upsertRunRecord({
-        id: runId,
-        repo: fullRepo,
-        prNumber: pullNumber,
-        headSha,
-        trigger: triggerAuthor,
-        verdict: null,
-        event: null,
-        inlineCount: 0,
-        status: "running",
-        threadId: null,
-        startedAt,
-        finishedAt: null,
-      });
 
       const rules = await loadReviewRulesAsync({
         castframePath: config.castframePath,
@@ -459,6 +686,7 @@ export class ReviewRunner {
       const reviewStartedMs = Date.now();
       const worker = await this.bb.sdk.threads.spawn(spawnArgs);
       threadId = worker.id;
+      entry.threadId = threadId;
       // Register settlement slot synchronously BEFORE the next `await` so fast failures
       // flushed by core right after `spawn` returns are never missed.
       const unmatched = this.recentUnmatchedSettlements.get(threadId);
@@ -533,6 +761,7 @@ export class ReviewRunner {
           finishedAt: new Date().toISOString(),
         });
         return {
+          reviewId: runId,
           repo: fullRepo,
           prNumber: pullNumber,
           headSha,
@@ -577,6 +806,7 @@ export class ReviewRunner {
       });
 
       return {
+        reviewId: runId,
         repo: fullRepo,
         prNumber: pullNumber,
         headSha,
@@ -589,24 +819,35 @@ export class ReviewRunner {
         dryRun: false,
       };
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : String(err);
-      await this.store.upsertRunRecord({
-        id: runId,
-        repo: fullRepo,
-        prNumber: pullNumber,
-        headSha,
-        trigger: options.triggerAuthor ?? "manual",
-        verdict: finalVerdict,
-        event: null,
-        inlineCount: 0,
-        status: "failed",
-        threadId,
-        startedAt,
-        finishedAt: new Date().toISOString(),
-        error: errorMsg.slice(0, 400),
-      });
+      failReady(err);
+      if (!(err instanceof ReviewSkippedError)) {
+        const errorMsg = err instanceof Error ? err.message : String(err);
+        this.bb.log.warn(`PR review ${runId} (${prLabel}) failed: ${errorMsg}`);
+        try {
+          await this.store.upsertRunRecord({
+            id: runId,
+            repo: fullRepo,
+            prNumber: pullNumber,
+            headSha,
+            trigger: options.triggerAuthor ?? "manual",
+            verdict: finalVerdict,
+            event: null,
+            inlineCount: 0,
+            status: "failed",
+            threadId,
+            startedAt,
+            finishedAt: new Date().toISOString(),
+            error: errorMsg.slice(0, 400),
+          });
+        } catch (storeErr) {
+          this.bb.log.warn(`Failed to record failed review ${runId}: ${String(storeErr)}`);
+        }
+      }
       throw err;
     } finally {
+      if (registeredInMap && this.activeRuns.get(runKey) === entry) {
+        this.activeRuns.delete(runKey);
+      }
       if (threadId) {
         this.settlements.delete(threadId);
         if (config.autoArchiveThreads) {
@@ -630,7 +871,7 @@ export class ReviewRunner {
         }
       }
 
-      if (managesClaim) {
+      if (claimAcquired) {
         try {
           await this.store.completeClaim({
             owner,
@@ -934,6 +1175,10 @@ export class ReviewRunner {
           continue;
         }
 
+        if (this.hasActiveReview(repo.owner, repo.repo, prSummary.number)) {
+          continue;
+        }
+
         if (dryRun) {
           if (prState.inFlightKey && prState.inFlightStartedAt) {
             const ageMs = Date.now() - Date.parse(prState.inFlightStartedAt);
@@ -962,19 +1207,25 @@ export class ReviewRunner {
           continue;
         }
 
-        // Immediately acknowledge the triggering comment (or PR on reviewOnOpen) with 👀
-        // so the author knows PR Samurai picked it up while the isolated review runs.
-        await this.acknowledgeTriggerWithEyes(
-          github,
-          repo.owner,
-          repo.repo,
-          prSummary.number,
-          pending.commentIds,
-          pending.kind,
-          signal,
-        );
+        // Re-check synchronously after the KV await so a manual/async CLI review started in
+        // parallel never collides with this poll trigger (closing the TOCTOU window).
+        if (this.hasActiveReview(repo.owner, repo.repo, prSummary.number)) {
+          await this.store.completeClaim({
+            owner: repo.owner,
+            repo: repo.repo,
+            pullNumber: prSummary.number,
+            dedupKey: pending.dedupKey,
+            succeeded: false,
+            headSha: prSummary.headSha,
+            commentIds: pending.commentIds,
+            verdict: null,
+          });
+          continue;
+        }
 
         reviewsTriggered += 1;
+        // Register in `activeRuns` synchronously inside `reviewPullRequest` BEFORE awaiting
+        // the best-effort 👀 reaction so concurrent CLI calls attach instead of duplicating.
         const task = this.reviewPullRequest({
           owner: repo.owner,
           repo: repo.repo,
@@ -986,6 +1237,7 @@ export class ReviewRunner {
           preClaimed: true,
           commentIds: pending.commentIds,
           dedupKey: pending.dedupKey,
+          acknowledgeTriggerKind: pending.kind,
           expectedHeadSha: prSummary.headSha,
           prUpdatedAt: prSummary.updatedAt,
           triggerAuthor: pending.triggerAuthor,
