@@ -71,6 +71,8 @@ export function runReplayCassette(cassette: ReplayCassette): CassetteRunSummary 
       headSha: cassette.pr.headSha,
       expectedVerdict: cassette.expectedVerdict,
       expectedEarlierStates: cassette.expectedEarlierStates,
+      minAnchoredInline: cassette.minAnchoredInline,
+      expectedRelocatedInline: cassette.expectedRelocatedInline,
       isAdversarialInjection: cassette.isAdversarialInjection,
     },
   });

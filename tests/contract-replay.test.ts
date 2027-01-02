@@ -188,6 +188,158 @@ describe("L4-replay: polyglot contract verifier & recorded LLM cassettes ($0)", 
       },
     });
     expect(droppedInline.failedIds).toContain("C-02");
+
+    // Unnormalized GitHub API paths (b/..., ./...) must fail C-02 even when canonical a/index.ts exists
+    const unnormalizedPath = verifyReviewContracts({
+      parsed,
+      formatted: {
+        ...formatted,
+        comments: [
+          { path: "./a/index.ts", line: 12, start_line: 11, side: "RIGHT", body: "unnormalized dot-slash" },
+          { path: "b/a/index.ts", line: 11, side: "LEFT", body: "unnormalized b-prefix" },
+        ],
+      },
+      diffLineMap,
+      expectation: {
+        promptMode: "initial-code",
+        expectedLanguage: "en",
+        triggerAuthor: "alice",
+        authMode: "github-app",
+        contextMode: "local-checkout",
+        headSha,
+      },
+    });
+    expect(unnormalizedPath.failedIds).toContain("C-02");
+
+    // C-02 enforces minAnchoredInline and expectedRelocatedInline in verifyReviewContracts & runReplayCassette
+    const belowMinAnchored = verifyReviewContracts({
+      parsed,
+      formatted,
+      diffLineMap,
+      expectation: {
+        promptMode: "initial-code",
+        expectedLanguage: "en",
+        triggerAuthor: "alice",
+        authMode: "github-app",
+        contextMode: "local-checkout",
+        headSha,
+        minAnchoredInline: 3,
+      },
+    });
+    expect(belowMinAnchored.failedIds).toContain("C-02");
+
+    const mismatchedRelocated = verifyReviewContracts({
+      parsed,
+      formatted,
+      diffLineMap,
+      expectation: {
+        promptMode: "initial-code",
+        expectedLanguage: "en",
+        triggerAuthor: "alice",
+        authMode: "github-app",
+        contextMode: "local-checkout",
+        headSha,
+        expectedRelocatedInline: 1,
+      },
+    });
+    expect(mismatchedRelocated.failedIds).toContain("C-02");
+
+    const ps01 = REPLAY_CASSETTES.find((c) => c.id === "PS-01")!;
+    const brokenRunner = runReplayCassette({ ...ps01, minAnchoredInline: 99 });
+    expect(brokenRunner.report.failedIds).toContain("C-02");
+  });
+
+  it("enforces visible headSha outside hidden marker (C-01), mention boundaries (C-05), and [REDACTED] allowlist (C-08)", () => {
+    const ps01 = REPLAY_CASSETTES.find((c) => c.id === "PS-01")!;
+    const diffLineMap = buildDiffLineMap(ps01.pr.files);
+    const parsed = parseReviewerOutput(ps01.recordedOutput);
+    const formatted = formatReviewForGitHub({
+      parsed,
+      diffLineMap,
+      headSha: ps01.pr.headSha,
+      authMode: "github-app",
+      language: "en",
+      rulesUsed: [],
+      truncatedFiles: [],
+      binaryOrPatchlessFiles: [],
+      contextMode: "local-checkout",
+      telemetry: ps01.telemetry,
+    });
+
+    // 1. C-01 fails when visible 40-char headSha is truncated even though hidden marker still carries full SHA
+    const marker = `<!-- bb-pr-samurai:sha=${ps01.pr.headSha}:verdict=${parsed.verdict} -->`;
+    const bodyWithoutVisibleSha = `${formatted.body.replace(marker, "").replaceAll(ps01.pr.headSha, ps01.pr.headSha.slice(0, 7))}${marker}`;
+    const missingVisibleShaReport = verifyReviewContracts({
+      parsed,
+      formatted: { ...formatted, body: bodyWithoutVisibleSha },
+      diffLineMap,
+      telemetry: ps01.telemetry,
+      expectation: {
+        promptMode: "initial-code",
+        expectedLanguage: "en",
+        triggerAuthor: ps01.triggerAuthor,
+        authMode: "github-app",
+        contextMode: "local-checkout",
+        headSha: ps01.pr.headSha,
+      },
+    });
+    expect(missingVisibleShaReport.failedIds).toContain("C-01");
+
+    // 2. C-05 enforces mention handle boundaries (@al must NOT match @alice)
+    const prefixHandleReport = verifyReviewContracts({
+      parsed,
+      formatted,
+      diffLineMap,
+      telemetry: ps01.telemetry,
+      expectation: {
+        promptMode: "initial-code",
+        expectedLanguage: "en",
+        triggerAuthor: "al",
+        authMode: "github-app",
+        contextMode: "local-checkout",
+        headSha: ps01.pr.headSha,
+      },
+    });
+    expect(prefixHandleReport.failedIds).toContain("C-05");
+
+    // 3. C-08 allows sanitizeGitOutput's AUTHORIZATION: basic [REDACTED] but still fails on real credentials
+    const sanitizedReport = verifyReviewContracts({
+      parsed,
+      formatted: {
+        ...formatted,
+        body: `${formatted.body}\nFallback reason: fatal: AUTHORIZATION: basic [REDACTED]`,
+      },
+      diffLineMap,
+      telemetry: ps01.telemetry,
+      expectation: {
+        promptMode: "initial-code",
+        expectedLanguage: "en",
+        triggerAuthor: ps01.triggerAuthor,
+        authMode: "github-app",
+        contextMode: "local-checkout",
+        headSha: ps01.pr.headSha,
+      },
+    });
+    expect(sanitizedReport.failedIds).not.toContain("C-08");
+
+    const realAuthLeakReport = verifyReviewContracts({
+      parsed,
+      formatted: {
+        ...formatted,
+        body: `${formatted.body}\nLeak: AUTHORIZATION: basic dXNlcjpzZWNyZXQ=`,
+      },
+      diffLineMap,
+      telemetry: ps01.telemetry,
+      expectation: {
+        promptMode: "initial-code",
+        expectedLanguage: "en",
+        triggerAuthor: ps01.triggerAuthor,
+        authMode: "github-app",
+        contextMode: "local-checkout",
+        headSha: ps01.pr.headSha,
+      },
+    });
+    expect(realAuthLeakReport.failedIds).toContain("C-08");
   });
 
   it("detects C-01, C-03..C-10 contract violations across auth modes, prompt modes, idempotency, and telemetry", () => {
