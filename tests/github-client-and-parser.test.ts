@@ -928,4 +928,35 @@ describe("GitHub client adapters & review parser", () => {
     expect(parsed.inlineComments[0]!.body).toContain("**Fix:** Use a fence-aware line-by-line scanner.");
     expect(parsed.coverage).toEqual(["Checked `src/review-parser.ts` in full."]);
   });
+
+  it("unwraps a single outer Markdown fence when an LLM wraps the entire <review> block while preserving inner code fences", () => {
+    const fencedReview = [
+      "Here is the review:",
+      "```xml",
+      '<review verdict="needs_changes">',
+      "<reply>",
+      "@alice One guard is missing.",
+      "</reply>",
+      '<inline path="src/a.ts" line="10" side="RIGHT" severity="limited">',
+      "**Missing empty-input guard.**",
+      "",
+      "```ts",
+      "if (!input) return null;",
+      "```",
+      "</inline>",
+      "<coverage>",
+      "- Checked `src/a.ts`.",
+      "</coverage>",
+      "</review>",
+      "```",
+    ].join("\n");
+
+    const parsed = parseReviewerOutput(fencedReview);
+    expect(parsed.rawFallback).toBe(false);
+    expect(parsed.verdict).toBe("needs_changes");
+    expect(parsed.reply).toBe("@alice One guard is missing.");
+    expect(parsed.inlineComments).toHaveLength(1);
+    expect(parsed.inlineComments[0]!.body).toContain("if (!input) return null;");
+    expect(parsed.coverage).toEqual(["Checked `src/a.ts`."]);
+  });
 });

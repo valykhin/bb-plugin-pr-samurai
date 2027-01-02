@@ -441,14 +441,55 @@ function finalizeTaggedReview(acc: TaggedReviewAccumulator): ParsedReviewOutput 
   };
 }
 
+function stripSingleOuterReviewFence(rawOutput: string): string | null {
+  const lines = rawOutput.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const openMatch = FENCE_OPEN_RE.exec(lines[i]!);
+    if (!openMatch) continue;
+    let firstContent = i + 1;
+    while (firstContent < lines.length && lines[firstContent]!.trim() === "") {
+      firstContent += 1;
+    }
+    if (firstContent >= lines.length) return null;
+    const reviewMatch = REVIEW_OPEN_LINE_RE.exec(lines[firstContent]!.trim());
+    if (!reviewMatch) continue;
+    const attrs = parseTagAttributes(reviewMatch[1] ?? "");
+    if (!normalizeVerdict(attrs.verdict)) continue;
+
+    const fenceChar = openMatch[1]![0]!;
+    const fenceLen = openMatch[1]!.length;
+    // Match the outermost closing fence from the end so nested code blocks inside <inline> stay intact.
+    let closeIdx = -1;
+    for (let j = lines.length - 1; j > firstContent; j -= 1) {
+      const t = lines[j]!.trim();
+      if (t.length >= fenceLen && t.split("").every((ch) => ch === fenceChar)) {
+        closeIdx = j;
+        break;
+      }
+    }
+    const innerLines =
+      closeIdx > firstContent ? lines.slice(firstContent, closeIdx) : lines.slice(firstContent);
+    return innerLines.join("\n");
+  }
+  return null;
+}
+
 /**
  * Parse Markdown-native tagged review output (`<review verdict="...">...</review>`).
  * Uses a fence-aware line-by-line scanner that only recognizes structural tags standing
  * on their own line outside fenced code blocks, so quoted `<review verdict="...">` tags
  * or `</inline>` snippets inside review prose or code blocks can never hijack verdicts or
- * truncate findings.
+ * truncate findings. If the initial scan finds nothing, retries once after stripping a
+ * single wrapping outer Markdown fence around the `<review>` block.
  */
 function parseTaggedReviewOutput(rawOutput: string): ParsedReviewOutput | null {
+  const direct = scanTaggedReviewOutput(rawOutput);
+  if (direct) return direct;
+  const unwrapped = stripSingleOuterReviewFence(rawOutput);
+  return unwrapped ? scanTaggedReviewOutput(unwrapped) : null;
+}
+
+function scanTaggedReviewOutput(rawOutput: string): ParsedReviewOutput | null {
   const lines = rawOutput.split(/\r?\n/);
   const completed: ParsedReviewOutput[] = [];
 
